@@ -108,13 +108,14 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
             static double nextShot = 0; static int shotNo = 0; if (g_debug && now > nextShot) { // everything needed to repeat the search later
                 nextShot = now + 4; int k = shotNo++ % 15; if (FILE* f = fopen((g_dir2 + "/shot_" + std::to_string(k) + ".bin").c_str(), "wb")) { fwrite(&h, 76, 1, f); float p[7] = { H.p[0], H.p[1], H.p[2], (float)H.q.x, (float)H.q.y, (float)H.q.z, (float)H.q.w }; fwrite(p, 4, 7, f); fwrite(px.data(), 1, px.size(), f); fclose(f); } }
             stl::Cam c{ h.w, h.h, (h.fx + h.fy) / 2, h.cx, h.cy };
+            static int lastFull = -1; int full = -1; for (int k = 1; k <= 8 && full < 0; ++k) { int j = (lastFull + k) % 8; if (sh[j].on && now >= sh[j].nextFull && !(sh[j].have && sh[j].miss == 0 && now - g_shapeSeen[j] < 1)) full = j; } // one long search per picture, in turn, so no find gets too old
             for (int i = 0; i < 8; ++i) {
                 Shape& m = sh[i]; if (!m.on) continue; stl::Pose p; float score = 0; bool ok = false;
                 if (m.have) { // near where it was
                     double d[3] = { m.pos[0]-H.p[0], m.pos[1]-H.p[1], m.pos[2]-H.p[2] }, e[3], r[3]; Rot(inv, d, e); for (int j = 0; j < 3; ++j) e[j] -= h.t[j]; Rot(hc, e, r); stl::Fit f; stl::Grey g; g.w = h.w; g.h = h.h; g.v.assign(px.begin(), px.end());
                     p.t = { (float)r[0], (float)r[1], (float)r[2] }; p.yaw = (float)m.yaw; if (r[2] > .15 && stl::Refine(m.m, c, W, g, p, f, 7) && (stl::Polish(m.m, c, W, g, f), f.score > .74f)) { p = f.p; score = f.score; ok = true; m.miss = 0; } else if (++m.miss > 6) m.nextFull = std::min(m.nextFull, now);
                 }
-                if (!ok && now >= m.nextFull) { stl::Found f = stl::Search(m.m, px.data(), c, W, .25f, .85f, std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 3))); m.nextFull = Now() + .2; Say("Search %d: best %.2f, runner-up %.2f, at %.2f %.2f %.2f, %.1f s\n", i + 1, f.score, f.second, f.p.t.x, f.p.t.y, f.p.t.z, Now() - when); { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = f.score; } if (f.ok && f.score >= .80f && f.score - f.second > .10f) { p = f.p; score = f.score; ok = true; } }
+                if (!ok && i == full) { lastFull = i; stl::Found f = stl::Search(m.m, px.data(), c, W, .25f, .85f, std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 3))); m.nextFull = Now() + .2; Say("Search %d: best %.2f, runner-up %.2f, at %.2f %.2f %.2f, %.1f s\n", i + 1, f.score, f.second, f.p.t.x, f.p.t.y, f.p.t.z, Now() - when); { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = f.score; } if (f.ok && f.score >= .80f && f.score - f.second > .10f) { p = f.p; score = f.score; ok = true; } }
                 if (!ok) continue;
                 double t[3] = { p.t.x, p.t.y, p.t.z }, e[3], r[3]; Rot(ch, t, e); for (int j = 0; j < 3; ++j) e[j] += h.t[j]; Rot(H.q, e, r); for (int j = 0; j < 3; ++j) m.pos[j] = r[j] + H.p[j]; m.yaw = p.yaw; m.have = true;
                 Q q = Mul(inv, { 0, sin(p.yaw / 2.), 0, cos(p.yaw / 2.) }); std::lock_guard<std::mutex> k(g_lock); Tag& g = L.tag[8 + i]; g.id = 9 + i; ++g.count; g.time = when; g.q[0] = (float)q.x; g.q[1] = (float)q.y; g.q[2] = (float)q.z; g.q[3] = (float)q.w; for (int j = 0; j < 3; ++j) { g.dir[j] = (float)e[j]; g.lens[j] = 0; } g.err = score; g_shapeSeen[i] = Now(); g_shapeBest[i] = score; Publish();
@@ -132,11 +133,11 @@ int main(int argc, char** argv) {
 #else
     setvbuf(stdout, nullptr, _IOLBF, 0); std::string dir = getenv("ALPHA_VIEWS_DIR"), path = dir + "/qr_live.bin";
 #endif
-    Say("Equipment QR Tracker 0.6\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
+    Say("Equipment QR Tracker 0.7\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
-    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.6%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
+    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.7%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
     memcpy(L.magic, "AVQRLV2", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f); g_live = f; g_dir2 = dir; for (double& v : g_shapeSeen) v = -99;
     int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); } }
     for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); Say("Model found for code %d.\n", i); } }
