@@ -11,7 +11,7 @@ You need MSFS in VR through Virtual Desktop (VDXR), with its colour passthrough 
 git clone -b qr-tracking https://github.com/vjekoslavdiklic/Alpha-Views-XRQR.git C:\VR\Alpha-Views-XRQR
 ```
 
-Later, to update: close MSFS, then
+Later, to update: close MSFS, the test scene and QRTracker, then
 
 ```
 cd C:\VR\Alpha-Views-XRQR
@@ -35,18 +35,20 @@ For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **Sha
 ## Let it find the items by shape (experimental)
 
 This needs the Quest app: it sends small grey pictures from the headset camera to QRTracker on your PC, over your own network.
-They are used at once and not saved, unless you press Enter in QRTracker to save five of them. Works in simulation; not yet tried with a real headset.
+They are used at once and not saved, unless you press Enter in QRTracker to save five of them, or start it with `QRTracker.exe debug`.
 
 1. Turn on Developer Mode in the Meta Horizon phone app and install Meta Quest Developer Hub on the PC. Connect the Quest by USB,
    put it on and allow USB debugging. Then run `kit\QR extras\Install Quest app.bat`. It installs the app and opens it.
 2. On the PC, run `kit\QR extras\QRTracker.exe`. It should say `Shape 1: ready to look for it`. Allow it on private networks.
 3. In the headset: Library > Unknown Sources > Equipment QR Tracker > **Start tracking**, and allow the camera.
 4. Connect Virtual Desktop and start the test scene or MSFS.
-5. Look at the item from 30 to 75 cm and keep your head still for a few seconds, then look from another angle.
+5. Look at the item from 30 to 75 cm for a second or two. Slow head movement is fine. After that its cutout follows it.
 
 QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none`, try more light, a plain
 desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand the right way up in the cutout maker (it lays scans flat by itself), and its
 real size must be right. The item itself may be turned any way and lean up to about 20 degrees; level is found fastest. Take your hand off the item while it looks.
+
+`log.txt` notes every 20 seconds how many finds were used and why others weren't.
 
 If it settles on the wrong thing, close QRTracker and place the cutout by hand.
 
@@ -78,7 +80,7 @@ QR codes can be tested here too. Places are kept separately for each program, so
 
 ## If nothing appears
 
-Open `log.txt` in the models folder. It should say `1.8.1-qr7` and `Hand-placed 1: model loaded`.
+Open `log.txt` in the models folder. It should say `1.8.1-qr8` and `Hand-placed 1: model loaded`.
 If there is no new log there, look in
 `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
 

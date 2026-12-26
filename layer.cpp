@@ -6512,6 +6512,9 @@ static XrResult XRAPI_CALL Hook_xrDestroySession(XrSession session) {
             CamSetWanted(false);
             g_camCur = CamPicture();
             if (g_stageSpace && nDestroySpace) nDestroySpace(g_stageSpace);
+            if (g_qrView && nDestroySpace) nDestroySpace(g_qrView);
+            g_qrView = XR_NULL_HANDLE;
+            g_qrViewTried = false;
             g_stageSpace = XR_NULL_HANDLE;
             g_stageOk = false;
             ReleaseActions();
@@ -7107,6 +7110,7 @@ static XrResult XRAPI_CALL Layer_xrCreateApiLayerInstance(
 
     // Ask for hand tracking, system pinch and eye gaze on the game's behalf; drop what the
     // runtime refuses, most optional first.
+    bool clock = true; // for QR tracking: what time a camera picture is on the headset's clock
     auto tryCreate = [&](bool hands, bool interaction, bool eyes, bool source) {
         std::vector<const char*> exts(info->enabledExtensionNames, info->enabledExtensionNames + info->enabledExtensionCount);
         auto want = [&](const char* name) {
@@ -7118,6 +7122,7 @@ static XrResult XRAPI_CALL Layer_xrCreateApiLayerInstance(
         if (interaction) want(XR_EXT_HAND_INTERACTION_EXTENSION_NAME);
         if (eyes) want(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
         if (source) want(XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
+        if (clock) want(kQrTimeExt);
         XrInstanceCreateInfo ici = *info;
         ici.enabledExtensionCount = (uint32_t)exts.size();
         ici.enabledExtensionNames = exts.data();
@@ -7137,6 +7142,18 @@ static XrResult XRAPI_CALL Layer_xrCreateApiLayerInstance(
         }
         Log("Runtime refused extensions (hands %d, pinch %d, eyes %d, hand source %d): %d, trying fewer.\n", c[0], c[1], c[2], c[3],
             (int)r);
+    }
+    if (XR_FAILED(r)) { // perhaps because of the clock
+        clock = false;
+        for (auto& c : combos) {
+            r = tryCreate(c[0], c[1], c[2], c[3]);
+            if (XR_FAILED(r)) continue;
+            g_handExtEnabled = c[0];
+            g_handInteractionEnabled = c[1];
+            g_eyeExtEnabled = c[2];
+            g_handSourceEnabled = c[3];
+            break;
+        }
     }
     if (XR_FAILED(r)) {
         Log("Next xrCreateInstance failed %d\n", (int)r);
@@ -7180,6 +7197,15 @@ static XrResult XRAPI_CALL Layer_xrCreateApiLayerInstance(
     GET(GetActionStateVector2f);
     GET(GetCurrentInteractionProfile);
 #undef GET
+    nQrToTime = nullptr;
+    if (clock)
+        nGetInstanceProcAddr(*instance,
+#ifdef _WIN32
+            "xrConvertWin32PerformanceCounterToTimeKHR",
+#else
+            "xrConvertTimespecTimeToTimeKHR",
+#endif
+            (PFN_xrVoidFunction*)&nQrToTime);
     LoadSettings();
     {
         std::lock_guard<std::mutex> lk(g_mutex);

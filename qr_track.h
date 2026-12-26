@@ -63,6 +63,49 @@ static bool g_qrPlacesRead = false;
 struct QrHead { double t; XMFLOAT3 p; XMFLOAT4 q; };
 static std::vector<QrHead> g_qrHead; // the last seconds of head poses: a shape search can take a while
 static XrSpace g_qrSpace = XR_NULL_HANDLE;
+// Where the head really is now. Games draw for a moment that is still to come (a slow game a tenth of a second ahead), so the pose
+// they draw with doesn't belong to a camera picture taken now. With the runtime's clock conversion the pose for "now" can be asked for.
+static XrSpace g_qrView = XR_NULL_HANDLE;    // the head, as a space; made when first needed, gone with the session
+static bool g_qrViewTried = false, g_qrExact = false;
+#ifdef _WIN32
+static const char* const kQrTimeExt = "XR_KHR_win32_convert_performance_counter_time";
+typedef XrResult(XRAPI_PTR* PFN_QrToTime)(XrInstance, const LARGE_INTEGER*, XrTime*);
+#else
+static const char* const kQrTimeExt = "XR_KHR_convert_timespec_time";
+typedef XrResult(XRAPI_PTR* PFN_QrToTime)(XrInstance, const struct timespec*, XrTime*);
+#endif
+static PFN_QrToTime nQrToTime = nullptr;
+static bool QrHeadNow(XrSpace space, QrHead& h) {
+    if (!nQrToTime || !g_session || !nCreateReferenceSpace || !nLocateSpace) return false;
+    if (!g_qrViewTried) {
+        g_qrViewTried = true;
+        XrReferenceSpaceCreateInfo ci{ XR_TYPE_REFERENCE_SPACE_CREATE_INFO };
+        ci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+        ci.poseInReferenceSpace.orientation.w = 1;
+        if (XR_FAILED(nCreateReferenceSpace(g_session, &ci, &g_qrView))) g_qrView = XR_NULL_HANDLE;
+    }
+    if (g_qrView == XR_NULL_HANDLE) return false;
+#ifdef _WIN32
+    LARGE_INTEGER c, f;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    const double t = double(c.QuadPart) / double(f.QuadPart);
+#else
+    timespec c;
+    clock_gettime(CLOCK_MONOTONIC, &c);
+    const double t = c.tv_sec + c.tv_nsec * 1e-9;
+#endif
+    XrTime xt = 0;
+    XrSpaceLocation loc{ XR_TYPE_SPACE_LOCATION };
+    const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    if (XR_FAILED(nQrToTime(g_instance, &c, &xt)) || xt <= 0 || XR_FAILED(nLocateSpace(g_qrView, space, xt, &loc)) ||
+        (loc.locationFlags & need) != need)
+        return false;
+    h.t = t;
+    h.p = { loc.pose.position.x, loc.pose.position.y, loc.pose.position.z };
+    XMStoreFloat4(&h.q, XMQuaternionNormalize(Q(loc.pose.orientation)));
+    return true;
+}
 static float g_qrOff[3] = {}; // qr_settings.cfg: right / up / back correction in the head's frame, metres
 static double g_qrNextScan = 0;
 
@@ -340,6 +383,29 @@ static void QrTellHead(const QrHead& h) {
 }
 
 // New sightings: only used when the head was nearly still, so the small delay of the camera doesn't matter.
+static float QrAngle(const XMFLOAT4& a, const XMFLOAT4& b) {
+    return 2 * acosf(std::min(1.0f, fabsf(XMVectorGetX(XMQuaternionDot(XMLoadFloat4(&a), XMLoadFloat4(&b))))));
+}
+// The head's pose at a time, between the two nearest known ones.
+static bool QrHeadAt(double t, QrHead& o) {
+    const QrHead *a = nullptr, *b = nullptr;
+    for (auto& e : g_qrHead) {
+        if (e.t <= t) a = &e;
+        else {
+            b = &e;
+            break;
+        }
+    }
+    if (!a || !b || t - a->t > 0.12 || b->t - t > 0.12) return false;
+    const float k = float((t - a->t) / (b->t - a->t));
+    o.t = t;
+    XMStoreFloat3(&o.p, XMVectorLerp(XMLoadFloat3(&a->p), XMLoadFloat3(&b->p), k));
+    XMStoreFloat4(&o.q, XMQuaternionNormalize(XMQuaternionSlerp(XMLoadFloat4(&a->q), XMLoadFloat4(&b->q), k)));
+    return true;
+}
+static void QrOne(const QrLiveTag& t, double now);
+// Counts for the log: why finds are or aren't used.
+static int g_qrGot[kQrAll], g_qrUsed[kQrAll], g_qrMoving[kQrAll], g_qrLate[kQrAll];
 static void QrSightings(double now) {
     static FILE* f = nullptr;
     static double nextOpen = 0;
@@ -358,33 +424,72 @@ static void QrSightings(double now) {
         return;
     }
     if (memcmp(L.magic, "AVQRLV2", 8) || L.seq0 != L.seq1) return;
+    // Each waits a moment, until the head's movement just after its picture is known too. Newer ones can arrive meanwhile.
+    static std::vector<QrLiveTag> wait;
     for (const QrLiveTag& t : L.tag) {
         if (t.id < 1 || t.id > kQrAll) continue;
-        const bool shape = t.id > kQrMax;
         QrItem& it = g_qr[t.id - 1];
         if (!it.loaded || t.count == it.lastCount) continue;
-        if (now - t.time < 0.10) continue; // wait until the head's movement just after the picture is known too
         it.lastCount = t.count;
-        if (now - t.time > (shape ? 7.0 : 0.8) || t.time > now) continue; // the shape search can take a while
+        if (wait.size() < 64) wait.push_back(t);
+    }
+    for (size_t i = 0; i < wait.size();) {
+        const QrLiveTag t = wait[i];
+        if (now - t.time < 0.10 && now >= t.time - 1) {
+            ++i;
+            continue;
+        }
+        wait.erase(wait.begin() + i);
+        ++g_qrGot[t.id - 1];
+        QrOne(t, now);
+    }
+    static double nextNote = 0;
+    if (now > nextNote) {
+        nextNote = now + 20;
+        for (int i = 0; i < kQrAll; ++i) {
+            if (!g_qrGot[i]) continue;
+            static int notes = 0;
+            if (++notes <= 60)
+                Log("%s %d, last 20 s: %d finds, %d used, %d while the head moved, %d too late.\n", i < kQrMax ? "QR" : "Shape", i < kQrMax ? i + 1 : i - kQrMax + 1,
+                    g_qrGot[i], g_qrUsed[i], g_qrMoving[i], g_qrLate[i]);
+            g_qrGot[i] = g_qrUsed[i] = g_qrMoving[i] = g_qrLate[i] = 0;
+        }
+    }
+}
+static void QrOne(const QrLiveTag& t, double now) {
+    {
+        const bool shape = t.id > kQrMax;
+        QrItem& it = g_qr[t.id - 1];
+        if (!it.loaded) return;
+        if (now - t.time > (shape ? 7.0 : 0.8) || t.time > now) { // the shape search can take a while
+            ++g_qrLate[t.id - 1];
+            return;
+        }
         bool finite = true;
         for (float v : t.q) finite = finite && std::isfinite(v);
         for (float v : t.dir) finite = finite && std::isfinite(v);
         for (float v : t.lens) finite = finite && std::isfinite(v);
-        if (!finite) continue;
-        const QrHead* h = nullptr;
+        if (!finite) return;
+        QrHead at;
+        if (!QrHeadAt(t.time, at)) {
+            ++g_qrLate[t.id - 1];
+            return;
+        }
+        const QrHead* h = &at;
         float move = 0, turn = 0;
         bool before = false, after = false;
-        for (auto& e : g_qrHead)
-            if (!h || fabs(e.t - t.time) < fabs(h->t - t.time)) h = &e;
-        if (!h || fabs(h->t - t.time) > 0.05) continue;
         for (auto& e : g_qrHead) {
             if (fabs(e.t - t.time) > 0.12) continue;
             (e.t < t.time ? before : after) = true;
             move = std::max(move, XMVectorGetX(XMVector3Length(XMLoadFloat3(&e.p) - XMLoadFloat3(&h->p))));
-            float d = fabsf(XMVectorGetX(XMQuaternionDot(XMLoadFloat4(&e.q), XMLoadFloat4(&h->q))));
-            turn = std::max(turn, 2 * acosf(std::min(1.0f, d)));
+            turn = std::max(turn, QrAngle(e.q, h->q));
         }
-        if (!before || !after || move > 0.012f || turn > 0.02f) continue; // 12 mm, about 1 degree
+        // Nearly still: 12 mm, about 1 degree. When the head's pose at the picture's own time is known, slow movement is fine too.
+        const bool easy = shape && g_qrExact;
+        if (!before || !after || move > (easy ? 0.030f : 0.012f) || turn > (easy ? 0.06f : 0.02f)) {
+            ++g_qrMoving[t.id - 1];
+            return;
+        }
         const XMVECTOR hq = XMLoadFloat4(&h->q);
         const float size = shape ? 1.0f : it.size;
         XMVECTOR inHead = XMVectorSet(t.dir[0] * size + t.lens[0] + g_qrOff[0], t.dir[1] * size + t.lens[1] + g_qrOff[1],
@@ -395,9 +500,10 @@ static void QrSightings(double now) {
             bool held = false;
             for (int k = 0; k < (int)g_windows.size(); ++k)
                 if (g_windows[k].qr == t.id) held = held || QrHeld(k);
-            if (held) continue;
+            if (held) return;
         }
         it.lastSeen = now;
+        ++g_qrUsed[t.id - 1];
         auto off = [&](const XMFLOAT3& a, const XMFLOAT4& b, float& mm, float& rad) {
             mm = XMVectorGetX(XMVector3Length(p - XMLoadFloat3(&a)));
             rad = 2 * acosf(std::min(1.0f, fabsf(XMVectorGetX(XMQuaternionDot(q, XMLoadFloat4(&b))))));
@@ -412,7 +518,7 @@ static void QrSightings(double now) {
                 it.haveCand = false;
                 it.agree = 0;
                 if (shape) it.unsaved = it.settled = true, it.nextOutline = std::min(it.nextOutline, now);
-                continue;
+                return;
             }
         }
         // Somewhere new: believe it when two sightings in a row are close to each other.
@@ -423,7 +529,7 @@ static void QrSightings(double now) {
         it.candTime = now;
         it.haveCand = true;
         it.agree = agree ? it.agree + 1 : 0;
-        if (it.agree < (shape ? 2 : 1)) continue; // a shape needs three in a row
+        if (it.agree < (shape ? 2 : 1)) return; // a shape needs three in a row
         it.agree = 0;
         if (!it.placed || XMVectorGetX(XMVector3Length(p - XMLoadFloat3(&it.pos))) > 0.05f)
             Log(shape ? "Shape %d: found at %.3f %.3f %.3f (score %.2f).\n" : "QR %d: placed at %.3f %.3f %.3f (fit error %.2f px).\n",
@@ -519,17 +625,40 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
     }
     bool any = false;
     for (auto& it : g_qr) any = any || it.loaded;
-    if (space != g_qrSpace) { // a new world: old places mean nothing there
+    // A new world: old places mean nothing there. Some games name another space for a frame now and then: that is not a new world.
+    static double other = -1;
+    if (space == g_qrSpace) other = -1;
+    else if (g_qrSpace != XR_NULL_HANDLE && (other < 0 || now - other < 0.5)) {
+        if (other < 0) other = now;
+        return;
+    }
+    if (space != g_qrSpace) {
         g_qrSpace = space;
         g_qrHead.clear();
         for (int i = 0; i < kQrMax; ++i) g_qr[i].placed = g_qr[i].haveCand = g_qr[i].haveWin = false;
     }
     if (any) {
-        QrHead h{ now, {}, {} };
+        QrHead h{ now, {}, {} }, real;
         XMStoreFloat3(&h.p, head);
         XMStoreFloat4(&h.q, headRot);
-        g_qrHead.push_back(h);
-        QrTellHead(h);
+        // The real one can't be far from the one the game draws with; if it is, something is odd: go by the game's.
+        const bool exact = QrHeadNow(space, real) && XMVectorGetX(XMVector3Length(XMLoadFloat3(&real.p) - head)) < 0.6f && QrAngle(real.q, h.q) < 1.2f;
+        static int told = -1;
+        if (told < 0 || (exact && !told)) {
+            told = exact;
+            Log(exact ? "QR tracking: using the headset's pose at each picture's own time (the game draws %.0f mm / %.1f deg away from it now).\n"
+                      : "QR tracking: only the game's own head pose is known: keep your head still while items are found.\n",
+                exact ? 1000 * XMVectorGetX(XMVector3Length(XMLoadFloat3(&real.p) - head)) : 0.0f, exact ? 57.3f * QrAngle(real.q, h.q) : 0.0f);
+        }
+        static double lastExact = -99;
+        if (exact) lastExact = now;
+        if (exact || now - lastExact > 1) { // the two don't mix: a short gap is better
+            if (exact != g_qrExact) g_qrHead.clear();
+            g_qrExact = exact;
+            if (exact) h = real;
+            if (g_qrHead.empty() || h.t > g_qrHead.back().t) g_qrHead.push_back(h);
+            QrTellHead(h);
+        }
         while (!g_qrHead.empty() && now - g_qrHead.front().t > 8.0) g_qrHead.erase(g_qrHead.begin());
         QrSightings(now);
         if (!g_calibrating) QrByHand(head, headRot);

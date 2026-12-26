@@ -35,7 +35,10 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 matching), about 800 candidates get a rough fit, the best 64 a full one, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
 layer), so place and turn are searched for something standing level, then the same for leaning about 16 and 29 degrees, in turns (`qr/tests/tilt_sim.cpp`). The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.
 A find needs score 0.80 and a clear lead over the runner-up, or for telling outlines (a joystick) 67% of the outline and a lead of 0.10; the layer needs three in a row that agree. After that it is followed
-from its last place. Simulated results: `qr/tests/shape_sim.cpp`. `QRTracker debug` saves real pictures (`shot_<n>.bin`), and `qr/tests/replay.cpp` repeats the search on them.
+from its last place, on every picture, while the long search runs in its own thread for items that aren't being followed.
+Only edges between triangles facing the camera and facing away are drawn for an outline; filling all triangles took most of the time.
+Head poses: a game draws for a moment still to come (MSFS up to a tenth of a second), so `qr_track.h` asks the runtime where the head is *now*
+(clock conversion extension) and uses that for pictures; `qr/tests/game_test.cpp` imitates such a game. Simulated results: `qr/tests/shape_sim.cpp`. `QRTracker debug` saves real pictures (`shot_<n>.bin`), and `qr/tests/replay.cpp` repeats the search on them.
 `qr/tests/feed_shots.py` sends them through the running QRTracker: test there too, not only with replay.
 First real pictures (Quest 3, black mouse, dim desk): right in 6 of 10, scores 0.81 to 0.94; wrong ones up to 0.70.
 Two-tone items (a joystick) are judged by their outline alone when it has enough character: right in 8 of 8 pictures where it stood free.

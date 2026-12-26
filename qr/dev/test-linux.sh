@@ -21,6 +21,10 @@ run() { # name, yaw pitch x y z, then where it moves to (x)
 mkdir "$T/place"; cp "$R/qr/tests/placed_1.eqp" "$T/place/"
 g++ -std=c++17 -O2 -w -DLAYER_VERSION='"test"' $(for d in "$B"/_deps/openxr-src/include "$B"/deps/Vulkan-Headers-*/include "$B"/deps/openvr-*/headers "$B"/deps/DirectXMath-*/Inc "$B"/deps/stb "$B"/gestures "$R"/linux "$R"/spirv; do echo "-I$d"; done) "$R/qr/tests/place_test.cpp" -ldl -lpthread -o "$T/place_test"
 "$T/place_test" "$T/place"
+# A slow game that draws ahead, as MSFS does, while the head moves
+mkdir "$T/game"; cp "$R/qr/tests/placed_1.eqp" "$T/game/"
+g++ -std=c++17 -O2 -w -DLAYER_VERSION='"test"' $(for d in "$B"/_deps/openxr-src/include "$B"/deps/Vulkan-Headers-*/include "$B"/deps/openvr-*/headers "$B"/deps/DirectXMath-*/Inc "$B"/deps/stb "$B"/gestures "$R"/linux "$R"/spirv; do echo "-I$d"; done) "$R/qr/tests/game_test.cpp" -ldl -lpthread -o "$T/game_test"
+"$T/game_test" "$T/game"
 # Found by shape, no codes: a mouse on a cluttered desk, moved part-way; then a desk without it
 g++ -std=c++17 -O3 -w "$R/qr/tests/shape_feed.cpp" -o "$T/feed" -lpthread
 shape() { # name, extra arguments for the feeder
