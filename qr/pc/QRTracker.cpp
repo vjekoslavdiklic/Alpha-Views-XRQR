@@ -50,18 +50,22 @@ static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FIL
 static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); fwrite(&L, sizeof L, 1, g_live); fflush(g_live); } // with g_lock held
 struct HeadAt { double t; float p[3]; Q q; };
 struct Shape { bool on = false; stl::Mesh m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; int miss = 0; };
-static bool LoadShape(int i, Shape& s) { // placed_<i+1>.eqp, simplified. Flat things (desk areas) have no shape to find.
-    char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i + 1); FILE* f = fopen((g_dir2 + n).c_str(), "rb"); if (!f) { s = Shape(); return false; }
-    fseek(f, 0, SEEK_END); long len = ftell(f); if (len == s.size) { fclose(f); return s.on; } s = Shape(); s.size = len; fseek(f, 0, SEEK_SET); char h[28]; int tri = 0; std::vector<stl::V3> v;
-    if (fread(h, 1, 28, f) == 28 && !memcmp(h, "AVXREQ1", 8) && (memcpy(&tri, h + 24, 4), tri > 0 && tri <= 40000)) { v.resize(size_t(tri) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); } fclose(f); if (v.empty()) return false;
+static bool LoadShape(int i, Shape& s, bool tell) { // placed_<i+1>.eqp, simplified. Flat things (desk areas) have no shape to find.
+    char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i + 1); FILE* f = fopen((g_dir2 + n).c_str(), "rb"); if (!f) { if (tell && s.size >= 0) printf("Shape %d: model removed.\n", i + 1); s = Shape(); return false; }
+    long len = 17; { unsigned char q[4096]; size_t k; while ((k = fread(q, 1, sizeof q, f)) > 0) for (size_t j = 0; j < k; ++j) len = long((unsigned(len) * 31u + q[j]) & 0x7fffffff); } if (len == s.size) { fclose(f); return s.on; } s = Shape(); s.size = len; fseek(f, 0, SEEK_SET); char h[28]; int tri = 0; std::vector<stl::V3> v;
+    if (fread(h, 1, 28, f) == 28 && !memcmp(h, "AVXREQ1", 8) && (memcpy(&tri, h + 24, 4), tri > 0 && tri <= 40000)) { v.resize(size_t(tri) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); } fclose(f); if (v.empty()) { if (tell) printf("Shape %d: placed_%d.eqp is not a model file from the cutout maker. Save it again there.\n", i + 1, i + 1); return false; }
     float lo[3] = { 9, 9, 9 }, hi[3] = { -9, -9, -9 }; for (auto& a : v) { const float* p = &a.x; for (int k = 0; k < 3; ++k) { if (!std::isfinite(p[k])) return false; lo[k] = std::min(lo[k], p[k]); hi[k] = std::max(hi[k], p[k]); } }
-    if (hi[1] - lo[1] < .008f) return false;
+    if (hi[1] - lo[1] < .008f) { if (tell) printf("Shape %d: flat, so it can't be found by shape. Place it by hand.\n", i + 1); return false; }
     float big = std::max({ hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2] }), cell = big / 40; std::vector<stl::V3> o;
     for (;; cell *= 1.2f) { o.clear(); auto snap = [&](stl::V3 a) { return stl::V3{ roundf(a.x/cell)*cell, roundf(a.y/cell)*cell, roundf(a.z/cell)*cell }; }; auto same = [](stl::V3 a, stl::V3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
         if (v.size() / 3 <= 1800) { o = v; break; }
         std::vector<std::vector<int>> seen(4096); for (size_t k = 0; k + 2 < v.size(); k += 3) { stl::V3 a = snap(v[k]), b = snap(v[k+1]), c = snap(v[k+2]); if (same(a, b) || same(b, c) || same(a, c)) continue; unsigned key = unsigned(int(a.x/cell*7)+int(b.y/cell*131)+int(c.z/cell*977)+int((a.y+b.z+c.x)/cell*31)) & 4095; bool dup = false; for (int j : seen[key]) dup = dup || (same(o[j], a) && same(o[j+1], b) && same(o[j+2], c)); if (dup) continue; seen[key].push_back((int)o.size()); o.push_back(a); o.push_back(b); o.push_back(c); }
         if (o.size() / 3 <= 2600) break; }
-    s.m = stl::MakeMesh(o); s.on = true; printf("Shape %d: ready to look for it (%d triangles).\n", i + 1, int(o.size() / 3)); return true;
+    s.m = stl::MakeMesh(o); s.on = true; if (tell) printf("Shape %d: ready to look for it. Size %.1f x %.1f x %.1f cm (wide, high, deep).\n", i + 1, 100*(hi[0]-lo[0]), 100*(hi[1]-lo[1]), 100*(hi[2]-lo[2])); return true;
+}
+static void CountShapes(bool first) { // from the main loop: new or changed model files are noticed while running
+    static Shape seen[8]; int n = 0; for (int i = 0; i < 8; ++i) n += LoadShape(i, seen[i], true); if (g_shapes >= 0) g_shapes = n;
+    if (first && !n) printf("\nNO MODELS TO FIND BY SHAPE. In the cutout maker choose \"Shape or hand 1\", save, and put placed_1.eqp in:\n  %s\nIt is noticed within a few seconds.\n", g_dir2.c_str());
 }
 static bool ReadAll(SOCKET s, char* b, size_t n) { while (n) { int k = (int)recv(s, b, (int)std::min<size_t>(n, 65536), 0); if (k <= 0) return false; b += k; n -= k; } return true; }
 static void Shapes() { // takes pictures from the Quest and looks for the models in them
@@ -69,8 +73,8 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
 #ifndef _WIN32
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
 #endif
-    Shape sh[8]; auto load = [&] { int n = 0; for (int i = 0; i < 8; ++i) n += LoadShape(i, sh[i]); g_shapes = n; }; load();
-    if (bind(ls, (sockaddr*)&a, sizeof a) || listen(ls, 1)) { printf("Can't take pictures from the Quest: port 47991 is in use.\n"); g_shapes = 0; return; }
+    Shape sh[8]; auto load = [&] { for (int i = 0; i < 8; ++i) LoadShape(i, sh[i], false); }; load();
+    if (bind(ls, (sockaddr*)&a, sizeof a) || listen(ls, 1)) { printf("Can't take pictures from the Quest: port 47991 is in use.\n"); g_shapes = -1; return; }
     std::vector<HeadAt> heads; std::mutex hl; std::string hp = g_dir2 + "/qr_head.bin";
     if (FILE* f = fopen(hp.c_str(), "ab")) fclose(f);
     std::thread([&] { uint32_t last = 0; FILE* f = nullptr; bool told = false; for (;;) { std::this_thread::sleep_for(std::chrono::milliseconds(8)); if (!f) { f = fopen(hp.c_str(), "rb"); if (f) setvbuf(f, nullptr, _IONBF, 0); continue; } HeadIn h; fseek(f, 0, SEEK_SET); if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "AVQRHD1", 8) || h.seq0 != h.seq1 || h.seq0 == last || fabs(Now() - h.time) > 5) continue; last = h.seq0; if (!told) { told = true; printf("Alpha Views is running.\n"); } std::lock_guard<std::mutex> k(hl); heads.push_back({ h.time, { h.p[0], h.p[1], h.p[2] }, { h.q[0], h.q[1], h.q[2], h.q[3] } }); while (heads.size() > 400) heads.erase(heads.begin()); } }).detach();
@@ -108,7 +112,7 @@ int main() {
 #else
     setvbuf(stdout, nullptr, _IOLBF, 0); std::string dir = getenv("ALPHA_VIEWS_DIR"), path = dir + "/qr_live.bin";
 #endif
-    printf("Equipment QR Tracker\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
+    printf("Equipment QR Tracker 0.3\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
@@ -123,12 +127,12 @@ int main() {
 #else
     timeval to{ 1, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof to);
 #endif
-    std::thread(Shapes).detach();
+    CountShapes(true); std::thread(Shapes).detach(); double nextCount = Now() + 3;
     printf("\nWaiting for the Quest...\n");
     std::deque<std::pair<double, double>> off; // (when, PC clock - Quest clock); the smallest is the one with the least network delay
     double lastPkt = -99, lastReply = -99, lastPrint = 0, seen[9]; for (double& v : seen) v = -99; bool linked = false; long long lastSeq = -1; char b[4096], from[64] = "";
     for (;;) {
-        sockaddr_in r{}; socklen rl = sizeof r; int n = (int)recvfrom(s, b, sizeof b - 1, 0, (sockaddr*)&r, &rl); double now = Now();
+        sockaddr_in r{}; socklen rl = sizeof r; int n = (int)recvfrom(s, b, sizeof b - 1, 0, (sockaddr*)&r, &rl); double now = Now(); if (now > nextCount) { nextCount = now + 3; CountShapes(false); }
         if (n > 0) {
             b[n] = 0; char* p = b; if (strncmp(p, "AVQR1 ", 6)) continue; p += 6;
             long long seq = strtoll(p, &p, 10), cap = strtoll(p, &p, 10), sent = strtoll(p, &p, 10);
@@ -137,7 +141,7 @@ int main() {
             if (now - lastPkt > 5 || seq < lastSeq) off.clear(); lastSeq = seq; lastPkt = now;
             off.push_back({ now, now - sent * 1e-9 }); while (now - off.front().first > 30) off.pop_front();
             double o = 1e300; for (auto& e : off) if (e.second < o) o = e.second;
-            if (now - lastReply > 1) { sendto(s, g_shapes ? "AVQR1-PC PIC" : "AVQR1-PC", g_shapes ? 12 : 8, 0, (sockaddr*)&r, rl); lastReply = now; inet_ntop(AF_INET, &r.sin_addr, from, sizeof from); }
+            if (now - lastReply > 1) { sendto(s, g_shapes > 0 ? "AVQR1-PC PIC" : "AVQR1-PC", g_shapes > 0 ? 12 : 8, 0, (sockaddr*)&r, rl); lastReply = now; inet_ntop(AF_INET, &r.sin_addr, from, sizeof from); }
             double ql = sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3]); if (!(ql > 0.5)) continue;
             Q inv{ -v[0]/ql, -v[1]/ql, -v[2]/ql, v[3]/ql }; // Android gives head -> camera
             std::lock_guard<std::mutex> hold(g_lock);
@@ -151,7 +155,8 @@ int main() {
         }
         bool on = now - lastPkt < 3; if (on != linked) { linked = on; printf(on ? "Quest connected (%s).\n" : "Quest not sending. Is tracking started in the headset app?\n", from); }
         if (on && now - lastPrint > 2) { lastPrint = now; std::string t; for (int i = 1; i <= 8; ++i) if (now - seen[i] < 2) t += " " + std::to_string(i); printf("Codes in view:%s", t.empty() ? " none" : t.c_str());
-            if (g_shapes) { std::lock_guard<std::mutex> hold(g_lock); printf("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; printf(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) printf(now - g_lastPic > 5 ? " no pictures yet" : " none (best score %.2f, needs 0.88)", *std::max_element(g_shapeBest, g_shapeBest + 8)); }
+            if (g_shapes > 0) { std::lock_guard<std::mutex> hold(g_lock); printf("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; printf(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) printf(now - g_lastPic > 5 ? " no pictures yet" : " none (best score %.2f, needs 0.88)", *std::max_element(g_shapeBest, g_shapeBest + 8)); }
+            else printf("   No models to find by shape");
             printf("\n"); }
     }
 }
