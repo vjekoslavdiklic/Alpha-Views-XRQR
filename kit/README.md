@@ -35,7 +35,7 @@ For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **Sha
 ## Let it find the items by shape (experimental)
 
 This needs the Quest app: it sends small grey pictures from the headset camera to QRTracker on your PC, over your own network.
-They are used at once and not saved. Works in simulation; not yet tried with a real headset.
+They are used at once and not saved, unless you press Enter in QRTracker to save five of them. Works in simulation; not yet tried with a real headset.
 
 1. Turn on Developer Mode in the Meta Horizon phone app and install Meta Quest Developer Hub on the PC. Connect the Quest by USB,
    put it on and allow USB debugging. Then run `kit\QR extras\Install Quest app.bat`. It installs the app and opens it.
