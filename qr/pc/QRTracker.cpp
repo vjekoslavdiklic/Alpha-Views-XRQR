@@ -52,7 +52,7 @@ static int Stop(const char* s) { Say("\n%s\nPress Enter to close.\n", s); getcha
 static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FILE* g_live = nullptr; static std::atomic<int> g_shapes{ 0 }; static std::atomic<double> g_lastPic{ -99 }; static double g_shapeSeen[8]; static std::atomic<uint32_t> g_quest{ 0 }; static std::atomic<int> g_save{ 0 }; static std::atomic<double> g_noHead{ -99 }; static float g_shapeBest[8];
 static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); fwrite(&L, sizeof L, 1, g_live); fflush(g_live); } // with g_lock held
 struct HeadAt { double t; float p[3]; Q q; };
-struct Shape { bool on = false; stl::Mesh m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; int miss = 0; };
+struct Shape { bool on = false; stl::Mesh m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; int miss = 0; float full = 1; };
 static bool LoadShape(int i, Shape& s, bool tell) { // placed_<i+1>.eqp, simplified. Flat things (desk areas) have no shape to find.
     char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i + 1); FILE* f = fopen((g_dir2 + n).c_str(), "rb"); if (!f) { if (tell && s.size >= 0) Say("Shape %d: model removed.\n", i + 1); s = Shape(); return false; }
     long len = 17; { unsigned char q[4096]; size_t k; while ((k = fread(q, 1, sizeof q, f)) > 0) for (size_t j = 0; j < k; ++j) len = long((unsigned(len) * 31u + q[j]) & 0x7fffffff); } if (len == s.size) { fclose(f); return s.on; } s = Shape(); s.size = len; fseek(f, 0, SEEK_SET); char h[28]; int tri = 0; std::vector<stl::V3> v;
@@ -113,9 +113,9 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
                 Shape& m = sh[i]; if (!m.on) continue; stl::Pose p; float score = 0; bool ok = false;
                 if (m.have) { // near where it was
                     double d[3] = { m.pos[0]-H.p[0], m.pos[1]-H.p[1], m.pos[2]-H.p[2] }, e[3], r[3]; Rot(inv, d, e); for (int j = 0; j < 3; ++j) e[j] -= h.t[j]; Rot(hc, e, r); stl::Fit f; stl::Grey g; g.w = h.w; g.h = h.h; g.v.assign(px.begin(), px.end());
-                    p.t = { (float)r[0], (float)r[1], (float)r[2] }; p.yaw = (float)m.yaw; if (r[2] > .15 && stl::Refine(m.m, c, W, g, p, f, 7) && (stl::Polish(m.m, c, W, g, f), f.score > .74f)) { p = f.p; score = f.score; ok = true; m.miss = 0; } else if (++m.miss > 6) m.nextFull = std::min(m.nextFull, now);
+                    p.t = { (float)r[0], (float)r[1], (float)r[2] }; p.yaw = (float)m.yaw; if (r[2] > .15 && stl::Refine(m.m, c, W, g, p, f, 7) && (stl::Polish(m.m, c, W, g, f), f.score > .74f || (m.full < .78f && f.in > .66f))) { p = f.p; score = m.full < .78f ? f.in : f.score; ok = true; m.miss = 0; } else if (++m.miss > 6) m.nextFull = std::min(m.nextFull, now);
                 }
-                if (!ok && i == full) { lastFull = i; stl::Found f = stl::Search(m.m, px.data(), c, W, .25f, .85f, std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 3))); m.nextFull = Now() + .2; Say("Search %d: best %.2f, runner-up %.2f, at %.2f %.2f %.2f, %.1f s\n", i + 1, f.score, f.second, f.p.t.x, f.p.t.y, f.p.t.z, Now() - when); { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = f.score; } if (f.ok && f.score >= .80f && f.score - f.second > .10f) { p = f.p; score = f.score; ok = true; } }
+                if (!ok && i == full) { lastFull = i; stl::Found f = stl::Search(m.m, px.data(), c, W, .25f, .85f, std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 3))); m.nextFull = Now() + .2; Say("Search %d: %s, best %.2f, runner-up %.2f, outline %.0f%%, at %.2f %.2f %.2f, %.1f s\n", i + 1, f.Sure() ? "FOUND" : "not sure", f.score, f.second, 100*f.inliers, f.p.t.x, f.p.t.y, f.p.t.z, Now() - when); { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = f.score; } if (f.Sure()) { p = f.p; m.full = f.full; score = f.full < .78f ? f.inliers : f.score; ok = true; } }
                 if (!ok) continue;
                 double t[3] = { p.t.x, p.t.y, p.t.z }, e[3], r[3]; Rot(ch, t, e); for (int j = 0; j < 3; ++j) e[j] += h.t[j]; Rot(H.q, e, r); for (int j = 0; j < 3; ++j) m.pos[j] = r[j] + H.p[j]; m.yaw = p.yaw; m.have = true;
                 Q q = Mul(inv, { 0, sin(p.yaw / 2.), 0, cos(p.yaw / 2.) }); std::lock_guard<std::mutex> k(g_lock); Tag& g = L.tag[8 + i]; g.id = 9 + i; ++g.count; g.time = when; g.q[0] = (float)q.x; g.q[1] = (float)q.y; g.q[2] = (float)q.z; g.q[3] = (float)q.w; for (int j = 0; j < 3; ++j) { g.dir[j] = (float)e[j]; g.lens[j] = 0; } g.err = score; g_shapeSeen[i] = Now(); g_shapeBest[i] = score; Publish();
@@ -133,11 +133,11 @@ int main(int argc, char** argv) {
 #else
     setvbuf(stdout, nullptr, _IOLBF, 0); std::string dir = getenv("ALPHA_VIEWS_DIR"), path = dir + "/qr_live.bin";
 #endif
-    Say("Equipment QR Tracker 0.7\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
+    Say("Equipment QR Tracker 0.8\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
-    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.7%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
+    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.8%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
     memcpy(L.magic, "AVQRLV2", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f); g_live = f; g_dir2 = dir; for (double& v : g_shapeSeen) v = -99;
     int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); } }
     for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); Say("Model found for code %d.\n", i); } }
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
         }
         bool on = now - lastPkt < 3; if (on != linked) { linked = on; Say(on ? "Quest connected (%s).\n" : "Quest not sending. Is tracking started in the headset app?\n", from); }
         if (on && now - lastPrint > 2) { lastPrint = now; std::string t; for (int i = 1; i <= 8; ++i) if (now - seen[i] < 2) t += " " + std::to_string(i); Say("Codes in view:%s", t.empty() ? " none" : t.c_str());
-            if (g_shapes > 0) { std::lock_guard<std::mutex> hold(g_lock); Say("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; Say(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) Say(now - g_lastPic > 5 ? " no pictures yet" : now - g_noHead < 3 ? " waiting: start the test scene or MSFS in VR" : " none (best score %.2f, needs 0.80)", *std::max_element(g_shapeBest, g_shapeBest + 8)); }
+            if (g_shapes > 0) { std::lock_guard<std::mutex> hold(g_lock); Say("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; Say(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) Say(now - g_lastPic > 5 ? " no pictures yet" : now - g_noHead < 3 ? " waiting: start the test scene or MSFS in VR" : " none"); }
             else Say("   No models to find by shape");
             Say("\n"); }
     }

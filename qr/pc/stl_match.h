@@ -17,7 +17,9 @@ static inline V3 operator*(V3 a, float s) { return { a.x * s, a.y * s, a.z * s }
 struct M3 { float m[9]; V3 operator*(V3 v) const { return { m[0]*v.x + m[1]*v.y + m[2]*v.z, m[3]*v.x + m[4]*v.y + m[5]*v.z, m[6]*v.x + m[7]*v.y + m[8]*v.z }; } };
 struct Cam { int w, h; float f, cx, cy; };                 // picture: x right, y down, z forward
 struct Pose { V3 t{}; float yaw = 0, tx = 0, tz = 0; };    // middle in camera axes; turn about the room's up axis; small tilts, for what "up" is off by
-struct Found { bool ok = false; Pose p; float score = 0, second = 0, inliers = 0, contrast = 0; };
+struct Found { bool ok = false; Pose p; float score = 0, second = 0, inliers = 0, contrast = 0, full = 1;
+    // Limits from real pictures (see qr/README.md)
+    bool Sure() const { return ok && ((score >= .80f && score - second > .10f) || (full < .78f && inliers >= .70f && score - second > .075f)); } };
 struct Pt { float x, y, nx, ny; };                         // outline point and outward direction
 struct Mesh { std::vector<V3> v; float r = 0; };           // triangles, metres, middle at 0, room axes (x right, y up, z to the viewer)
 
@@ -83,6 +85,14 @@ static Edges FindEdges(const Grey& g0) {
     return E;
 }
 struct Fit { Pose p; float score = 0, in = 0, con = 0; };
+// How much of its hull the outline fills: about 0.95 for a mouse, 0.6 for a joystick. A shape with character can't be mistaken for a
+// box or a shadow, so there the outline itself is enough, and it may be dark in one place and light in another.
+static float Fullness(const std::vector<Pt>& P) {
+    auto area = [](const std::vector<Pt>& q) { float a = 0; for (size_t i = 0, j = q.size()-1; i < q.size(); j = i++) a += q[j].x*q[i].y - q[i].x*q[j].y; return fabsf(a)/2; };
+    std::vector<Pt> s = P, h; std::sort(s.begin(), s.end(), [](const Pt& a, const Pt& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }); auto cr = [](const Pt& o, const Pt& a, const Pt& b) { return (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x); };
+    for (int pass = 0; pass < 2; ++pass) { size_t base = h.size(); for (auto& q : s) { while (h.size() >= base+2 && cr(h[h.size()-2], h.back(), q) <= 0) h.pop_back(); h.push_back(q); } h.pop_back(); std::reverse(s.begin(), s.end()); }
+    float H = area(h); return H > 1 ? area(P)/H : 1;
+}
 static bool Score(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose p, Fit& o) {
     std::vector<Pt> P;
     if (!Outline(me, c, W, p, 120, P)) return false;
@@ -169,6 +179,6 @@ static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W
     for (size_t i = 0; i < F.size(); ++i) if (good[i] && (F[i].p.t.z > far_*1.06f || F[i].p.t.z < near_*.85f)) good[i] = 0; // slid out of reach
     Found o; int bi = -1; for (size_t i = 0; i < F.size(); ++i) if (good[i] && (bi < 0 || F[i].score > F[bi].score)) bi = (int)i; if (bi < 0) return o;
     for (size_t i = 0; i < F.size(); ++i) if (good[i] && Differ(F[i].p, F[bi].p) > .06f) o.second = std::max(o.second, F[i].score);
-    o.p = F[bi].p; o.score = F[bi].score; o.inliers = F[bi].in; o.contrast = F[bi].con; o.ok = true; return o;
+    o.p = F[bi].p; o.score = F[bi].score; o.inliers = F[bi].in; o.contrast = F[bi].con; o.ok = true; std::vector<Pt> P; if (Outline(me, c, W, o.p, 240, P)) o.full = Fullness(P); return o;
 }
 } // namespace stl

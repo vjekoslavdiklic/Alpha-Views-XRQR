@@ -44,7 +44,7 @@ They are used at once and not saved, unless you press Enter in QRTracker to save
 4. Connect Virtual Desktop and start the test scene or MSFS.
 5. Look at the item from 30 to 75 cm and keep your head still for a few seconds, then look from another angle.
 
-QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none (best score 0.60, needs 0.80)`, try more light, a plain
+QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none`, try more light, a plain
 desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand level, the
 right way up, in the cutout maker, and its real size must be right. Take your hand off the item while it looks.
 

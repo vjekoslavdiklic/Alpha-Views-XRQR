@@ -37,6 +37,7 @@ layer), so only place and turn are searched. The app sends 640-wide grey picture
 A find needs score 0.80 and a clear lead over the runner-up; the layer needs three in a row that agree. After that it is followed
 from its last place. Simulated results: `qr/tests/shape_sim.cpp`. `QRTracker debug` saves real pictures (`shot_<n>.bin`), and `qr/tests/replay.cpp` repeats the search on them.
 First real pictures (Quest 3, black mouse, dim desk): right in 6 of 10, scores 0.81 to 0.94; wrong ones up to 0.70.
+Two-tone items (a joystick) are judged by their outline alone when it has enough character: right in 8 of 8 pictures where it stood free.
 
 ## Building
 

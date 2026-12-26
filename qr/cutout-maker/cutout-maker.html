@@ -157,6 +157,18 @@ function simplify(p,max){ // drop the point that changes the outline least
     if(live.size<=max&&v>3)break;live.delete(b);const a=pr[b],c=nx[b];nx[a]=c;pr[c]=a;ar[a]=Math.max(area(a),v);ar[c]=Math.max(area(c),v)}
   return[...live].sort((a,b)=>a-b).map(i=>p[i]);
 }
+// Lays the model flat: of all small tilts, the one where most of its surface touches the desk.
+function layFlat(it){
+  place(it);const c=centre(it.s),w=it.world,P=[];
+  for(let i=0;i<w.length;i+=9){const e=[w[i+3]-w[i],w[i+4]-w[i+1],w[i+5]-w[i+2]],g=[w[i+6]-w[i],w[i+7]-w[i+1],w[i+8]-w[i+2]],a=Math.hypot(...cross(e,g));P.push([(w[i]+w[i+3]+w[i+6])/3-c[0],(w[i+1]+w[i+4]+w[i+7])/3-c[1],(w[i+2]+w[i+5]+w[i+8])/3-c[2],a])}
+  const big=Math.max(...it.size)*UNIT[it.s.unit],band=big*.012,score=(P,a,b)=>{const n=[Math.sin(b),Math.cos(a)*Math.cos(b),Math.sin(a)*Math.cos(b)],h=P.map(p=>p[0]*n[0]+p[1]*n[1]+p[2]*n[2]);let lo=1e9;for(const v of h)if(v<lo)lo=v;let s=0;h.forEach((v,i)=>{if(v<lo+band)s+=P[i][3]*(1-(v-lo)/band*.5)});return s};
+  const thin=P.length>3000?P.filter((_,i)=>i%Math.ceil(P.length/3000)===0):P;let A=0,B=0,best=-1;
+  for(let a=-36;a<=36;a+=2)for(let b=-36;b<=36;b+=2){const s=score(thin,a*D,b*D);if(s>best){best=s;A=a;B=b}}
+  for(const st of[1,.5,.25]){let a0=A,b0=B;best=-1;for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){const s=score(P,(a0+i*st)*D,(b0+j*st)*D);if(s>best){best=s;A=a0+i*st;B=b0+j*st}}}
+  const n=[Math.sin(B*D),Math.cos(A*D)*Math.cos(B*D),Math.sin(A*D)*Math.cos(B*D)],ang=Math.acos(Math.min(1,n[1])),ax=ang<1e-6?[1,0,0]:norm(cross(n,[0,1,0])),L=v=>{const k=Math.cos(ang),s=Math.sin(ang);return add(add(mul(v,k),mul(cross(ax,v),s)),mul(ax,dot(ax,v)*(1-k)))};
+  const up=it.s.up==='z'?v=>[v[0],-v[2],v[1]]:v=>v,col=[[1,0,0],[0,1,0],[0,0,1]].map(e=>L(it.turn(up(e)))); // the new turn's columns
+  it.s.pitch=Math.asin(Math.max(-1,Math.min(1,-col[2][1])))/D;it.s.yaw=Math.atan2(col[2][0],col[2][2])/D;it.s.roll=Math.atan2(col[0][1],col[1][1])/D;place(it);return ang/D;
+}
 // ---------- windows file ----------
 function quat(r,u,n){ // columns r,u,n
   const m=[r[0],u[0],n[0],r[1],u[1],n[1],r[2],u[2],n[2]],t=m[0]+m[4]+m[8];let q;
@@ -279,9 +291,10 @@ function panel(){
    <label class="f">Extra margin, mm<input id="margin" type="number" min="0" max="200" value="${+s.margin}"></label>
    ${FIELD.map(([k,l])=>`<label class="f">${l}<input id="${k}" type="number" step="1" value="${+(+s[k]).toFixed(1)}"></label>`).join('')}</div>
    ${wins.length?`<div class="row"><label class="f" style="flex:1">Put it where I placed<select id="at"><option value="">Choose a window</option>${wins.map((_,i)=>`<option value="${i}">Window ${i+1}</option>`).join('')}</select></label></div>`:''}
-   <p class="note" id="info" style="margin:10px 0"></p><button id="del">Remove model</button>`;
+   <p class="note" id="info" style="margin:10px 0"></p><div class="row"><button id="flat">Lay flat</button><button id="del">Remove model</button></div>`;
   E.querySelectorAll('#unit,#up,#margin,'+FIELD.map(f=>'#'+f[0]).join()).forEach(e=>e.oninput=()=>{s[e.id]=e.tagName==='SELECT'?e.value:+e.value||0;update(it)});
   if($('at'))$('at').onchange=e=>{const w=wins[e.target.value];if(!w)return;s.right=w.pos[0]*100;s.below=-w.pos[1]*100;s.forward=-w.pos[2]*100;update(it);panel()};
+  $('flat').onclick=()=>{const t=layFlat(it);update(it);panel();qsay(t>.3?`Laid flat: it was tilted ${t.toFixed(1)}°.`:'It already lies flat.')};
   $('del').onclick=()=>{items.splice(sel,1);sel=Math.max(0,sel-1);panel();redraw()};info();
 }
 function info(){const it=items[sel];if(!it||!$('info'))return;const k=UNIT[it.s.unit]*100;$('info').textContent=`Real size: ${it.size.map(v=>(v*k).toFixed(1)).join(' × ')} cm. `+(it.warn||'')}
@@ -289,8 +302,8 @@ function update(it){place(it);if(!example)try{localStorage.setItem('cutout:'+it.
 const say=(t)=>{$('msg').textContent=t};
 $('stl').onchange=async e=>{const fs=[...e.target.files];e.target.value='';const bad=[];
   for(const f of fs)try{const tri=/\.obj$/i.test(f.name)?parseOBJ(await f.text()):parseSTL(await f.arrayBuffer());if(!tri.length)throw Error('no surfaces found');
-    if(example){items=[];example=false}const it=makeItem(f.name,tri);place(it);items.push(it);sel=items.length-1}catch(x){bad.push(f.name+': '+x.message)}
-  panel();redraw();say(bad.length?'Could not add '+bad.join('; ')+'.':'')};
+    if(example){items=[];example=false}const known=(()=>{try{return!!localStorage.getItem('cutout:'+f.name)}catch{return false}})(),it=makeItem(f.name,tri);place(it);if(!known){const t=layFlat(it);if(t>1)bad.flat=t}items.push(it);sel=items.length-1}catch(x){bad.push(f.name+': '+x.message)}
+  panel();redraw();say(bad.length?'Could not add '+bad.join('; ')+'.':'');if(bad.flat)qsay(`The scan was tilted ${bad.flat.toFixed(1)}° and has been laid flat. Check that it stands the right way up.`)};
 $('area').onclick=()=>{const w=Math.min(200,Math.max(5,+$('aw').value||25))*10,d=Math.min(200,Math.max(5,+$('ad').value||20))*10,o=[];box(o,0,0,0,w,d,3);
   if(example){items=[];example=false}let n=1;while(items.some(i=>i.name==='Desk area '+n))n++;const it=makeItem('Desk area '+n,new Float32Array(o),{unit:'mm',margin:0,below:50,forward:45});it.s.unit='mm';place(it);items.push(it);sel=items.length-1;panel();redraw()};
 $('cfg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{wins=readCfg(await f.text());base=f.name.replace(/( \(\d+\))?\.cfg$/i,'').replace(/_preset\d$/,'');
