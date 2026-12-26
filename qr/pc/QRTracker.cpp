@@ -23,9 +23,14 @@ typedef socklen_t socklen;
 #include <cstring>
 #include <deque>
 #include <string>
+#include <mutex>
+#include <atomic>
+#include "stl_match.h"
 #pragma pack(push, 4)
 struct Tag { int32_t id; uint32_t count; double time; float q[4], dir[3], lens[3], err, pad; };
-struct Live { char magic[8]; uint32_t seq0; Tag tag[8]; uint32_t seq1; };
+struct Live { char magic[8]; uint32_t seq0; Tag tag[16]; uint32_t seq1; };
+struct HeadIn { char magic[8]; uint32_t seq0; double time; float p[3], q[4]; uint32_t seq1; };
+struct Shot { char magic[4]; int32_t w, h, pad; int64_t cap, sent; float fx, fy, cx, cy, q[4], t[3]; int32_t end; };
 #pragma pack(pop)
 static double Now() {
 #ifdef _WIN32
@@ -41,8 +46,63 @@ static void Rot(Q q, const double v[3], double o[3]) {
     o[0] = v[0] + q.w*t[0] + q.y*t[2] - q.z*t[1]; o[1] = v[1] + q.w*t[1] + q.z*t[0] - q.x*t[2]; o[2] = v[2] + q.w*t[2] + q.x*t[1] - q.y*t[0];
 }
 static int Stop(const char* s) { printf("\n%s\nPress Enter to close.\n", s); getchar(); return 1; }
+static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FILE* g_live = nullptr; static std::atomic<int> g_shapes{ 0 }; static std::atomic<double> g_lastPic{ -99 }; static double g_shapeSeen[8]; static float g_shapeBest[8];
+static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); fwrite(&L, sizeof L, 1, g_live); fflush(g_live); } // with g_lock held
+struct HeadAt { double t; float p[3]; Q q; };
+struct Shape { bool on = false; stl::Mesh m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; int miss = 0; };
+static bool LoadShape(int i, Shape& s) { // placed_<i+1>.eqp, simplified. Flat things (desk areas) have no shape to find.
+    char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i + 1); FILE* f = fopen((g_dir2 + n).c_str(), "rb"); if (!f) { s = Shape(); return false; }
+    fseek(f, 0, SEEK_END); long len = ftell(f); if (len == s.size) { fclose(f); return s.on; } s = Shape(); s.size = len; fseek(f, 0, SEEK_SET); char h[28]; int tri = 0; std::vector<stl::V3> v;
+    if (fread(h, 1, 28, f) == 28 && !memcmp(h, "AVXREQ1", 8) && (memcpy(&tri, h + 24, 4), tri > 0 && tri <= 40000)) { v.resize(size_t(tri) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); } fclose(f); if (v.empty()) return false;
+    float lo[3] = { 9, 9, 9 }, hi[3] = { -9, -9, -9 }; for (auto& a : v) { const float* p = &a.x; for (int k = 0; k < 3; ++k) { if (!std::isfinite(p[k])) return false; lo[k] = std::min(lo[k], p[k]); hi[k] = std::max(hi[k], p[k]); } }
+    if (hi[1] - lo[1] < .008f) return false;
+    float big = std::max({ hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2] }), cell = big / 40; std::vector<stl::V3> o;
+    for (;; cell *= 1.2f) { o.clear(); auto snap = [&](stl::V3 a) { return stl::V3{ roundf(a.x/cell)*cell, roundf(a.y/cell)*cell, roundf(a.z/cell)*cell }; }; auto same = [](stl::V3 a, stl::V3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+        if (v.size() / 3 <= 1800) { o = v; break; }
+        std::vector<std::vector<int>> seen(4096); for (size_t k = 0; k + 2 < v.size(); k += 3) { stl::V3 a = snap(v[k]), b = snap(v[k+1]), c = snap(v[k+2]); if (same(a, b) || same(b, c) || same(a, c)) continue; unsigned key = unsigned(int(a.x/cell*7)+int(b.y/cell*131)+int(c.z/cell*977)+int((a.y+b.z+c.x)/cell*31)) & 4095; bool dup = false; for (int j : seen[key]) dup = dup || (same(o[j], a) && same(o[j+1], b) && same(o[j+2], c)); if (dup) continue; seen[key].push_back((int)o.size()); o.push_back(a); o.push_back(b); o.push_back(c); }
+        if (o.size() / 3 <= 2600) break; }
+    s.m = stl::MakeMesh(o); s.on = true; printf("Shape %d: ready to look for it (%d triangles).\n", i + 1, int(o.size() / 3)); return true;
+}
+static bool ReadAll(SOCKET s, char* b, size_t n) { while (n) { int k = (int)recv(s, b, (int)std::min<size_t>(n, 65536), 0); if (k <= 0) return false; b += k; n -= k; } return true; }
+static void Shapes() { // takes pictures from the Quest and looks for the models in them
+    SOCKET ls = socket(AF_INET, SOCK_STREAM, 0); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(47991); int one = 1; (void)one;
+#ifndef _WIN32
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
+    Shape sh[8]; auto load = [&] { int n = 0; for (int i = 0; i < 8; ++i) n += LoadShape(i, sh[i]); g_shapes = n; }; load();
+    if (bind(ls, (sockaddr*)&a, sizeof a) || listen(ls, 1)) { printf("Can't take pictures from the Quest: port 47991 is in use.\n"); g_shapes = 0; return; }
+    std::vector<HeadAt> heads; std::mutex hl; std::string hp = g_dir2 + "/qr_head.bin";
+    if (FILE* f = fopen(hp.c_str(), "ab")) fclose(f);
+    std::thread([&] { uint32_t last = 0; FILE* f = nullptr; bool told = false; for (;;) { std::this_thread::sleep_for(std::chrono::milliseconds(8)); if (!f) { f = fopen(hp.c_str(), "rb"); if (f) setvbuf(f, nullptr, _IONBF, 0); continue; } HeadIn h; fseek(f, 0, SEEK_SET); if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "AVQRHD1", 8) || h.seq0 != h.seq1 || h.seq0 == last || fabs(Now() - h.time) > 5) continue; last = h.seq0; if (!told) { told = true; printf("Alpha Views is running.\n"); } std::lock_guard<std::mutex> k(hl); heads.push_back({ h.time, { h.p[0], h.p[1], h.p[2] }, { h.q[0], h.q[1], h.q[2], h.q[3] } }); while (heads.size() > 400) heads.erase(heads.begin()); } }).detach();
+    std::vector<uint8_t> px; double nextLoad = 0;
+    for (;;) {
+        SOCKET s = accept(ls, nullptr, nullptr); if (s == INVALID_SOCKET) continue; std::deque<std::pair<double, double>> off;
+        for (;;) {
+            Shot h; if (!ReadAll(s, (char*)&h, 76) || memcmp(h.magic, "AVIM", 4) || h.w < 160 || h.h < 120 || h.w > 2000 || h.h > 2000) break; px.resize(size_t(h.w) * h.h); if (!ReadAll(s, (char*)px.data(), px.size())) break;
+            double now = Now(); g_lastPic = now; off.push_back({ now, now - h.sent * 1e-9 }); while (now - off.front().first > 30) off.pop_front(); double o = 1e300; for (auto& e : off) o = std::min(o, e.second); double when = h.cap * 1e-9 + o;
+            if (now > nextLoad) { nextLoad = now + 3; load(); } if (now - when > .8) continue; // stale: catch up
+            std::this_thread::sleep_for(std::chrono::milliseconds(30)); HeadAt H{}; { std::lock_guard<std::mutex> k(hl); double best = .06; for (auto& e : heads) if (fabs(e.t - when) < best) { best = fabs(e.t - when); H = e; } } if (!H.t) continue;
+            double ql = sqrt(h.q[0]*h.q[0]+h.q[1]*h.q[1]+h.q[2]*h.q[2]+h.q[3]*h.q[3]); if (!(ql > .5)) continue; Q hc{ h.q[0]/ql, h.q[1]/ql, h.q[2]/ql, h.q[3]/ql }, ch{ -hc.x, -hc.y, -hc.z, hc.w }, inv{ -H.q.x, -H.q.y, -H.q.z, H.q.w }, wc = Mul(hc, inv); // head->camera, camera->head, world->camera
+            stl::M3 W; for (int k = 0; k < 3; ++k) { double e[3] = { k == 0 ? 1. : 0., k == 1 ? 1. : 0., k == 2 ? 1. : 0. }, r[3]; Rot(wc, e, r); for (int j = 0; j < 3; ++j) W.m[3*j+k] = (float)r[j]; }
+            stl::Cam c{ h.w, h.h, (h.fx + h.fy) / 2, h.cx, h.cy };
+            for (int i = 0; i < 8; ++i) {
+                Shape& m = sh[i]; if (!m.on) continue; stl::Pose p; float score = 0; bool ok = false;
+                if (m.have) { // near where it was
+                    double d[3] = { m.pos[0]-H.p[0], m.pos[1]-H.p[1], m.pos[2]-H.p[2] }, e[3], r[3]; Rot(inv, d, e); for (int j = 0; j < 3; ++j) e[j] -= h.t[j]; Rot(hc, e, r); stl::Fit f; stl::Grey g; g.w = h.w; g.h = h.h; g.v.assign(px.begin(), px.end());
+                    p.t = { (float)r[0], (float)r[1], (float)r[2] }; p.yaw = (float)m.yaw; if (r[2] > .15 && stl::Refine(m.m, c, W, g, p, f, 7) && f.score > .80f) { p = f.p; score = f.score; ok = true; m.miss = 0; } else if (++m.miss > 6) m.nextFull = std::min(m.nextFull, now);
+                }
+                if (!ok && now >= m.nextFull) { stl::Found f = stl::Search(m.m, px.data(), c, W, .32f, .95f, std::max(1u, std::min(4u, std::thread::hardware_concurrency() / 3))); m.nextFull = Now() + .2; { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = f.score; } if (f.ok && f.score >= .88f && f.score - f.second > .06f) { p = f.p; score = f.score; ok = true; } }
+                if (!ok) continue;
+                double t[3] = { p.t.x, p.t.y, p.t.z }, e[3], r[3]; Rot(ch, t, e); for (int j = 0; j < 3; ++j) e[j] += h.t[j]; Rot(H.q, e, r); for (int j = 0; j < 3; ++j) m.pos[j] = r[j] + H.p[j]; m.yaw = p.yaw; m.have = true;
+                Q q = Mul(inv, { 0, sin(p.yaw / 2.), 0, cos(p.yaw / 2.) }); std::lock_guard<std::mutex> k(g_lock); Tag& g = L.tag[8 + i]; g.id = 9 + i; ++g.count; g.time = when; g.q[0] = (float)q.x; g.q[1] = (float)q.y; g.q[2] = (float)q.z; g.q[3] = (float)q.w; for (int j = 0; j < 3; ++j) { g.dir[j] = (float)e[j]; g.lens[j] = 0; } g.err = score; g_shapeSeen[i] = Now(); g_shapeBest[i] = score; Publish();
+            }
+        }
+        closesocket(s);
+    }
+}
 int main() {
 #ifdef _WIN32
+    SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); // the simulator comes first
     WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
     const char* la = getenv("LOCALAPPDATA"); std::string dir = std::string(la ? la : ".") + "\\AlphaViewsXR"; CreateDirectoryA(dir.c_str(), nullptr); std::string path = dir + "\\qr_live.bin";
 #else
@@ -52,8 +112,9 @@ int main() {
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
-    Live L{}; memcpy(L.magic, "AVQRLV1", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f);
-    int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); printf("Model found for code %d.\n", i); } }
+    memcpy(L.magic, "AVQRLV2", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f); g_live = f; g_dir2 = dir; for (double& v : g_shapeSeen) v = -99;
+    int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); } }
+    for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); printf("Model found for code %d.\n", i); } }
     if (!models) printf("No models yet. Save them from the cutout maker into:\n  %s\n", dir.c_str());
     SOCKET s = socket(AF_INET, SOCK_DGRAM, 0); sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(47991); a.sin_addr.s_addr = INADDR_ANY;
     if (s == INVALID_SOCKET || bind(s, (sockaddr*)&a, sizeof a)) return Stop("Port 47991 is in use. Is QRTracker already open?");
@@ -62,6 +123,7 @@ int main() {
 #else
     timeval to{ 1, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof to);
 #endif
+    std::thread(Shapes).detach();
     printf("\nWaiting for the Quest...\n");
     std::deque<std::pair<double, double>> off; // (when, PC clock - Quest clock); the smallest is the one with the least network delay
     double lastPkt = -99, lastReply = -99, lastPrint = 0, seen[9]; for (double& v : seen) v = -99; bool linked = false; long long lastSeq = -1; char b[4096], from[64] = "";
@@ -75,18 +137,21 @@ int main() {
             if (now - lastPkt > 5 || seq < lastSeq) off.clear(); lastSeq = seq; lastPkt = now;
             off.push_back({ now, now - sent * 1e-9 }); while (now - off.front().first > 30) off.pop_front();
             double o = 1e300; for (auto& e : off) if (e.second < o) o = e.second;
-            if (now - lastReply > 1) { sendto(s, "AVQR1-PC", 8, 0, (sockaddr*)&r, rl); lastReply = now; inet_ntop(AF_INET, &r.sin_addr, from, sizeof from); }
+            if (now - lastReply > 1) { sendto(s, g_shapes ? "AVQR1-PC PIC" : "AVQR1-PC", g_shapes ? 12 : 8, 0, (sockaddr*)&r, rl); lastReply = now; inet_ntop(AF_INET, &r.sin_addr, from, sizeof from); }
             double ql = sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2] + v[3]*v[3]); if (!(ql > 0.5)) continue;
             Q inv{ -v[0]/ql, -v[1]/ql, -v[2]/ql, v[3]/ql }; // Android gives head -> camera
+            std::lock_guard<std::mutex> hold(g_lock);
             for (int i = 0; i < k; ++i) {
                 int id = (int)strtol(p, &p, 10); double t[8]; for (double& x : t) x = strtod(p, &p); if (id < 1 || id > 8) break;
                 Tag& g = L.tag[id - 1]; Q q = Mul(inv, { t[0], t[1], t[2], t[3] }); double d[3]; Rot(inv, t + 4, d);
                 g.id = id; ++g.count; g.time = cap * 1e-9 + o; g.q[0] = (float)q.x; g.q[1] = (float)q.y; g.q[2] = (float)q.z; g.q[3] = (float)q.w;
                 for (int j = 0; j < 3; ++j) { g.dir[j] = (float)d[j]; g.lens[j] = (float)v[4 + j]; } g.err = (float)t[7]; seen[id] = now;
             }
-            if (k) { ++L.seq0; L.seq1 = L.seq0; fseek(f, 0, SEEK_SET); fwrite(&L, sizeof L, 1, f); fflush(f); }
+            if (k) Publish();
         }
         bool on = now - lastPkt < 3; if (on != linked) { linked = on; printf(on ? "Quest connected (%s).\n" : "Quest not sending. Is tracking started in the headset app?\n", from); }
-        if (on && now - lastPrint > 2) { lastPrint = now; std::string t; for (int i = 1; i <= 8; ++i) if (now - seen[i] < 2) t += " " + std::to_string(i); printf("Codes in view:%s\n", t.empty() ? " none" : t.c_str()); }
+        if (on && now - lastPrint > 2) { lastPrint = now; std::string t; for (int i = 1; i <= 8; ++i) if (now - seen[i] < 2) t += " " + std::to_string(i); printf("Codes in view:%s", t.empty() ? " none" : t.c_str());
+            if (g_shapes) { std::lock_guard<std::mutex> hold(g_lock); printf("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; printf(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) printf(now - g_lastPic > 5 ? " no pictures yet" : " none (best score %.2f, needs 0.88)", *std::max_element(g_shapeBest, g_shapeBest + 8)); }
+            printf("\n"); }
     }
 }

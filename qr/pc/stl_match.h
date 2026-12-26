@@ -1,0 +1,143 @@
+// Finds a known 3D model in a grey camera picture, without markers. The item stands upright on something level, and which way
+// is up is known from the headset, so only its place (3 numbers) and its turn (1) are searched.
+// 1. The model's outline is drawn for many turns and distances and slid over the picture's edges (oriented chamfer matching).
+// 2. The best candidates are fitted to the picture's edges at full size.
+// 3. The result is scored; a weak or ambiguous one is refused.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <thread>
+#include <vector>
+namespace stl {
+struct V3 { float x, y, z; };
+static inline V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
+static inline V3 operator*(V3 a, float s) { return { a.x * s, a.y * s, a.z * s }; }
+struct M3 { float m[9]; V3 operator*(V3 v) const { return { m[0]*v.x + m[1]*v.y + m[2]*v.z, m[3]*v.x + m[4]*v.y + m[5]*v.z, m[6]*v.x + m[7]*v.y + m[8]*v.z }; } };
+struct Cam { int w, h; float f, cx, cy; };                 // picture: x right, y down, z forward
+struct Pose { V3 t{}; float yaw = 0; };                    // middle in camera axes; turn about the room's up axis
+struct Found { bool ok = false; Pose p; float score = 0, second = 0, inliers = 0, contrast = 0; };
+struct Pt { float x, y, nx, ny; };                         // outline point and outward direction
+struct Mesh { std::vector<V3> v; float r = 0; };           // triangles, metres, middle at 0, room axes (x right, y up, z to the viewer)
+
+static M3 Turn(const M3& W, float yaw) { // room -> camera, after turning the model about up
+    float c = cosf(yaw), s = sinf(yaw); M3 o;
+    for (int i = 0; i < 3; ++i) { float a = W.m[3*i], b = W.m[3*i+1], d = W.m[3*i+2]; o.m[3*i] = a*c - d*s; o.m[3*i+1] = b; o.m[3*i+2] = a*s + d*c; }
+    return o;
+}
+// The model's outer outline in the picture, n points spread evenly.
+static bool Outline(const Mesh& me, const Cam& c, const M3& W, const Pose& p, int n, std::vector<Pt>& out) {
+    static thread_local std::vector<float> q; static thread_local std::vector<uint8_t> g; static thread_local std::vector<int> e;
+    M3 R = Turn(W, p.yaw); size_t N = me.v.size(); q.resize(N * 2); float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (size_t i = 0; i < N; ++i) { V3 a = R * me.v[i] + p.t; if (a.z < 0.05f) return false; float x = c.f*a.x/a.z + c.cx, y = c.f*a.y/a.z + c.cy; q[2*i] = x; q[2*i+1] = y; x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
+    float ext = std::max(x1 - x0, y1 - y0); if (!(ext > 6) || ext > 4000) return false;
+    float s = std::min(4.0f, std::max(1.0f, 150 / ext)); int w = int((x1 - x0) * s) + 5, h = int((y1 - y0) * s) + 5; if (ext * s > 700) return false;
+    g.assign(size_t(w) * h, 0);
+    for (size_t i = 0; i + 5 < N * 2; i += 6) {
+        float X[3], Y[3]; for (int k = 0; k < 3; ++k) { X[k] = (q[i+2*k] - x0) * s + 2; Y[k] = (q[i+2*k+1] - y0) * s + 2; }
+        int a = (int)ceilf(std::min({Y[0],Y[1],Y[2]}) - .5f), b = (int)floorf(std::max({Y[0],Y[1],Y[2]}) - .5f);
+        for (int y = a; y <= b; ++y) { float l = 1e9f, r = -1e9f, t = y + .5f; for (int k = 0; k < 3; ++k) { int j = (k+1)%3; if ((Y[k] <= t) == (Y[j] <= t)) continue; float v = X[k] + (t - Y[k]) * (X[j] - X[k]) / (Y[j] - Y[k]); l = std::min(l, v); r = std::max(r, v); }
+            for (int x = (int)ceilf(l - .5f); x <= (int)floorf(r - .5f); ++x) g[size_t(y)*w + x] = 1; }
+        for (int k = 0; k < 3; ++k) g[size_t(int(Y[k]))*w + int(X[k])] = 1;
+    }
+    int st = -1; for (int i = 0; i < w*h && st < 0; ++i) if (g[i]) st = i; if (st < 0) return false;
+    // Walk round the outside (8-neighbour border following)
+    static const int dx[8] = {1,1,0,-1,-1,-1,0,1}, dy[8] = {0,1,1,1,0,-1,-1,-1}; e.clear(); int cur = st, d = 7;
+    for (int k = 0; k < 6000; ++k) { e.push_back(cur); int x = cur % w, y = cur / w, i; for (i = 0; i < 8; ++i) { int j = (d + 6 + i) % 8, X = x + dx[j], Y = y + dy[j]; if (X >= 0 && Y >= 0 && X < w && Y < h && g[size_t(Y)*w + X]) { cur = Y*w + X; d = j; break; } } if (i == 8 || (cur == st && k > 2)) break; }
+    int L = (int)e.size(); if (L < 12) return false; out.clear(); int sp = std::max(2, L / 60);
+    for (int i = 0; i < n; ++i) { int k = int((long long)i * L / n); float sx = 0, sy = 0; for (int j = -sp/2; j <= sp/2; ++j) { sx += e[(k+j+L)%L] % w; sy += e[(k+j+L)%L] / w; } int m = sp/2*2 + 1;
+        int a = e[(k + sp) % L], b = e[(k - sp + L) % L]; float tx = float(a % w - b % w), ty = float(a / w - b / w), l = hypotf(tx, ty); if (l < .5f) continue; tx /= l; ty /= l;
+        float nx = ty, ny = -tx, X = sx/m, Y = sy/m; out.push_back({ (X + .5f + nx*.5f - 2)/s + x0, (Y + .5f + ny*.5f - 2)/s + y0, nx, ny }); }
+    return (int)out.size() > n * 3 / 4;
+}
+struct Grey { int w = 0, h = 0; std::vector<float> v; float at(float x, float y) const { x -= .5f; y -= .5f; int i = (int)floorf(x), j = (int)floorf(y); if (i < 0 || j < 0 || i >= w-1 || j >= h-1) return NAN; float a = x-i, b = y-j; const float* p = &v[size_t(j)*w+i]; return (1-b)*((1-a)*p[0]+a*p[1]) + b*((1-a)*p[w]+a*p[w+1]); } };
+static Grey Blur(const Grey& a) { Grey t = a, o = a; for (int y = 0; y < a.h; ++y) for (int x = 1; x < a.w-1; ++x) t.v[y*a.w+x] = .25f*a.v[y*a.w+x-1] + .5f*a.v[y*a.w+x] + .25f*a.v[y*a.w+x+1]; o = t; for (int y = 1; y < a.h-1; ++y) for (int x = 0; x < a.w; ++x) o.v[y*a.w+x] = .25f*t.v[(y-1)*a.w+x] + .5f*t.v[y*a.w+x] + .25f*t.v[(y+1)*a.w+x]; return o; }
+static Grey Half(const Grey& a) { Grey o; o.w = a.w/2; o.h = a.h/2; o.v.resize(o.w*o.h); for (int y = 0; y < o.h; ++y) for (int x = 0; x < o.w; ++x) { const float* p = &a.v[2*y*a.w + 2*x]; o.v[y*o.w+x] = (p[0]+p[1]+p[a.w]+p[a.w+1])/4; } return o; }
+
+static const int BINS = 8; static const float CAP = 6;
+struct Edges { int w, h; std::vector<uint8_t> dt[BINS]; }; // distance to the nearest edge of about this direction, in quarter pixels
+static Edges FindEdges(const Grey& g0) {
+    Grey g = Blur(g0); int w = g.w, h = g.h; std::vector<float> m(w*h, 0), gx(w*h, 0), gy(w*h, 0);
+    for (int y = 1; y < h-1; ++y) for (int x = 1; x < w-1; ++x) { int i = y*w+x; const float* p = &g.v[i]; // a contrast ratio, so dark places count as well as bright ones
+        float k = 1 / (12 + g.v[i]); gx[i] = k*(p[1-w]+2*p[1]+p[1+w]-p[-1-w]-2*p[-1]-p[-1+w]); gy[i] = k*(p[w-1]+2*p[w]+p[w+1]-p[-w-1]-2*p[-w]-p[-w+1]); m[i] = hypotf(gx[i], gy[i]); }
+    std::vector<float> s; for (int i = 0; i < w*h; i += 3) s.push_back(m[i]); std::nth_element(s.begin(), s.begin() + s.size()*85/100, s.end()); float th = std::max(.10f, s[s.size()*85/100]);
+    Edges E; E.w = w; E.h = h; std::vector<float> d(w*h);
+    std::vector<int8_t> bin(w*h, -1);
+    for (int y = 2; y < h-2; ++y) for (int x = 2; x < w-2; ++x) { int i = y*w+x; if (m[i] < th) continue; float a = gx[i]/m[i], b = gy[i]/m[i]; int ox = (int)lroundf(a), oy = (int)lroundf(b); if (m[i] < m[i+oy*w+ox] || m[i] < m[i-oy*w-ox]) continue; float an = atan2f(b, a); if (an < 0) an += 3.14159265f; bin[i] = int(an/3.14159265f*BINS + .5f) % BINS; }
+    for (int b = 0; b < BINS; ++b) {
+        for (int i = 0; i < w*h; ++i) { int q = bin[i] < 0 ? 9 : std::abs(bin[i]-b); if (q > BINS/2 && q < 9) q = BINS-q; d[i] = q <= 1 ? 0 : 99; }
+        for (int y = 1; y < h; ++y) for (int x = 1; x < w-1; ++x) { int i = y*w+x; d[i] = std::min({d[i], d[i-1]+1, d[i-w]+1, d[i-w-1]+1.4f, d[i-w+1]+1.4f}); }
+        for (int y = h-2; y >= 0; --y) for (int x = w-2; x > 0; --x) { int i = y*w+x; d[i] = std::min({d[i], d[i+1]+1, d[i+w]+1, d[i+w+1]+1.4f, d[i+w-1]+1.4f}); }
+        E.dt[b].resize(w*h); for (int i = 0; i < w*h; ++i) E.dt[b][i] = uint8_t(std::min(CAP, d[i])*4);
+    }
+    return E;
+}
+struct Fit { Pose p; float score = 0, in = 0, con = 0; };
+// Moves the pose until the model's outline lies on the picture's edges, then scores it.
+static bool Refine(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose p, Fit& o, float reach0 = 9) {
+    std::vector<Pt> P, Q[4]; const int n = 90;
+    for (int it = 0; it < 12; ++it) {
+        if (!Outline(me, c, W, p, n, P)) return false;
+        float H[4][4] = {}, b[4] = {}, reach = std::max(2.5f, reach0 * powf(.8f, float(it)));
+        // How each outline point moves with x, y, distance, turn: by drawing the outline's 3D effect numerically on its middle
+        const float z = p.t.z, ex = 2 / c.f * z; Pose S[4]; for (int k = 0; k < 4; ++k) S[k] = p; S[0].t.x += ex; S[1].t.y += ex; float dz = 3 * z / 100; S[2].t = p.t * (1 + dz/z); S[3].yaw += .05f;
+        const float st[4] = { ex, ex, dz, .05f }; static thread_local std::vector<Pt> T;
+        if (!Outline(me, c, W, S[3], n*4, T)) return false;
+        for (const Pt& a : P) {
+            float best = 0, off = 0, v0 = g.at(a.x - a.nx*(reach+1), a.y - a.ny*(reach+1)); (void)v0;
+            for (float s = -reach; s <= reach; s += .5f) { float l = g.at(a.x + a.nx*(s-1), a.y + a.ny*(s-1)), r = g.at(a.x + a.nx*(s+1), a.y + a.ny*(s+1)); if (!(l >= 0) || !(r >= 0)) continue; float q = fabsf(r-l)/(12+(r+l)/2) * (1 - .5f*fabsf(s)/reach); if (q > best) { best = q; off = s; } }
+            if (best < .07f) continue;
+            float J[4]; J[0] = a.nx * c.f/z * st[0]; J[1] = a.ny * c.f/z * st[1]; // moves about like the middle does
+            float px = c.f*p.t.x/z + c.cx, py = c.f*p.t.y/z + c.cy; J[2] = -(a.nx*(a.x-px) + a.ny*(a.y-py)) * (dz/z) / (1 + dz/z);
+            float bd = 1e9f, jd = 0; for (const Pt& t : T) { float ux = t.x-a.x, uy = t.y-a.y, dd = ux*ux+uy*uy; if (dd < bd && t.nx*a.nx + t.ny*a.ny > .6f) { bd = dd; jd = ux*a.nx + uy*a.ny; } } J[3] = bd < 400 ? jd : 0;
+            float w = best * std::max(0.f, 1 - off*off/(reach*reach*1.2f)); for (int i = 0; i < 4; ++i) { b[i] += w*J[i]*off; for (int j = 0; j < 4; ++j) H[i][j] += w*J[i]*J[j]; }
+        }
+        float tr = H[0][0]+H[1][1]+1e-6f; H[0][0] += tr*.01f; H[1][1] += tr*.01f; H[2][2] += tr*.004f; H[3][3] += tr*.02f;
+        for (int i = 0; i < 4; ++i) for (int j = i+1; j < 4; ++j) { float f = H[j][i]/H[i][i]; for (int k = i; k < 4; ++k) H[j][k] -= f*H[i][k]; b[j] -= f*b[i]; }
+        float x[4]; for (int i = 3; i >= 0; --i) { x[i] = b[i]; for (int k = i+1; k < 4; ++k) x[i] -= H[i][k]*x[k]; x[i] = std::max(-4.f, std::min(4.f, x[i]/H[i][i])); }
+        p.t.x += x[0]*st[0]; p.t.y += x[1]*st[1]; p.t = p.t * (1 + x[2]*dz/z); p.yaw += x[3]*st[3];
+        if (!(p.t.z > .15f && p.t.z < 2)) return false;
+    }
+    if (!Outline(me, c, W, p, 120, P)) return false;
+    int in = 0, cnt = 0; float con = 0; double si = 0, so = 0, si2 = 0, so2 = 0; int k = 0, pos = 0;
+    for (const Pt& a : P) {
+        float best = 0, off = 9, sg = 0; for (float s = -3; s <= 3; s += .5f) { float l = g.at(a.x + a.nx*(s-1), a.y + a.ny*(s-1)), r = g.at(a.x + a.nx*(s+1), a.y + a.ny*(s+1)); if (!(l >= 0) || !(r >= 0)) continue; float q = (r-l)/(12+(r+l)/2); if (fabsf(q) > best) { best = fabsf(q); off = s; sg = q; } }
+        float u = g.at(a.x - a.nx*5, a.y - a.ny*5), v = g.at(a.x + a.nx*5, a.y + a.ny*5); if (!(u >= 0) || !(v >= 0)) continue; ++cnt; u = logf(12+u); v = logf(12+v); si += u; so += v; si2 += u*u; so2 += v*v; ++k;
+        if (best > .10f && fabsf(off) <= 1.5f) { ++in; con += std::min(best, .6f); pos += sg > 0; }
+    }
+    if (cnt < 90) return false;
+    double mi = si/k, mo = so/k, sd = sqrt(std::max(1e-6, (si2/k - mi*mi + so2/k - mo*mo)/2)); float sep = float(std::min(3.0, fabs(mi-mo)/(sd+.08)))/3;
+    float pol = in ? fabsf(2.f*pos/in - 1) : 0; // one side brighter all the way round
+    o.p = p; o.in = float(in)/cnt; o.con = con/std::max(1, in); o.score = o.in * (.55f + .25f*sep + .20f*pol); return true;
+}
+static float Differ(const Pose& a, const Pose& b) { return hypotf(hypotf(a.t.x/a.t.z - b.t.x/b.t.z, a.t.y/a.t.z - b.t.y/b.t.z), .5f*fabsf(logf(a.t.z/b.t.z))); }
+
+static Mesh MakeMesh(std::vector<V3> v) { Mesh m; m.v = std::move(v); for (V3 a : m.v) m.r = std::max(m.r, sqrtf(a.x*a.x+a.y*a.y+a.z*a.z)); return m; }
+// px: grey picture, about 640 wide. W: room -> camera rotation (only "up" matters). near / far: metres to search.
+static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float near_ = .32f, float far_ = .95f, int threads = 0) {
+    Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); Grey half = Half(Blur(g)); Edges E = FindEdges(half); Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
+    struct Cand { float s; Pose p; }; std::vector<Cand> all; const int Y = 30, B = 5; int nz = int(ceilf(logf(far_/near_)/logf(1.1f)));
+    int nt = threads ? threads : std::max(1u, std::thread::hardware_concurrency()); std::vector<std::vector<Cand>> part(nt); std::vector<std::thread> th;
+    for (int id = 0; id < nt; ++id) th.emplace_back([&, id] {
+        std::vector<Pt> P; auto& mine = part[id];
+        for (int job = id; job < Y*nz*B; job += nt) {
+            int iy = job % Y, iz = job / Y % nz, ib = job / Y / nz; float z = near_*powf(1.1f, iz+.5f), v = (ib+.5f)/B*hc.h, yaw = iy*6.2831853f/Y; Pose p; p.yaw = yaw; p.t = { 0, (v-hc.cy)/hc.f*z, z }; p.t.x = 0;
+            if (!Outline(me, hc, W, p, 64, P)) continue; float ox = hc.cx, oy = v; int M = (int)P.size(); std::vector<int> X(M), Q(M), bn(M); int lx = 9999, hx = -9999, ly = 9999, hy = -9999;
+            for (int i = 0; i < M; ++i) { X[i] = (int)floorf(P[i].x-ox); Q[i] = (int)floorf(P[i].y-oy); float a = atan2f(P[i].ny, P[i].nx); if (a < 0) a += 3.14159265f; bn[i] = int(a/3.14159265f*BINS+.5f)%BINS; lx = std::min(lx, X[i]); hx = std::max(hx, X[i]); ly = std::min(ly, Q[i]); hy = std::max(hy, Q[i]); }
+            struct L { const uint8_t* p; }; std::vector<L> T(M); int step = 2; std::vector<Cand> top;
+            for (int y = std::max(-ly+1, ib*hc.h/B); y < std::min(hc.h-hy-1, (ib+1)*hc.h/B); y += step) { for (int i = 0; i < M; ++i) T[i].p = &E.dt[bn[i]][size_t(y+Q[i])*hc.w] + X[i];
+                for (int x = -lx+1; x < hc.w-hx-1; x += step) { int s = 0; for (int i = 0; i < M; ++i) s += T[i].p[x]; float sc = s/(4.f*M); if (sc > 3.2f) continue; if ((int)top.size() == 6 && sc >= top.back().s) continue;
+                    Pose q = p; q.t = { (x-hc.cx)/hc.f*z, (y-hc.cy)/hc.f*z, z }; bool near1 = false; for (auto& t : top) if (fabsf(t.p.t.x-q.t.x) < 8*z/hc.f && fabsf(t.p.t.y-q.t.y) < 8*z/hc.f) { near1 = true; if (sc < t.s) { t.s = sc; t.p = q; } } if (!near1) top.push_back({ sc, q });
+                    std::sort(top.begin(), top.end(), [](const Cand& a, const Cand& b) { return a.s < b.s; }); if (top.size() > 6) top.pop_back(); } }
+            mine.insert(mine.end(), top.begin(), top.end());
+        } });
+    for (auto& t : th) t.join(); for (auto& m : part) all.insert(all.end(), m.begin(), m.end()); std::sort(all.begin(), all.end(), [](const Cand& a, const Cand& b) { return a.s < b.s; });
+    std::vector<Cand> keep; for (auto& a : all) { int same = 0; for (auto& k : keep) if (Differ(a.p, k.p) < .05f) { float d = fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)); same += d < .3f ? 9 : 1; } if (same < 4) keep.push_back(a); if (keep.size() >= 72) break; }
+    std::vector<Fit> F(keep.size()); std::vector<char> good(keep.size(), 0); th.clear();
+    for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < keep.size(); i += nt) good[i] = Refine(me, c, W, g, keep[i].p, F[i]); }); for (auto& t : th) t.join();
+    Found o; int bi = -1; for (size_t i = 0; i < F.size(); ++i) if (good[i] && (bi < 0 || F[i].score > F[bi].score)) bi = (int)i; if (bi < 0) return o;
+    for (size_t i = 0; i < F.size(); ++i) if (good[i] && Differ(F[i].p, F[bi].p) > .06f) o.second = std::max(o.second, F[i].score);
+    o.p = F[bi].p; o.score = F[bi].score; o.inliers = F[bi].in; o.contrast = F[bi].con; o.ok = true; return o;
+}
+} // namespace stl

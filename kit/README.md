@@ -1,6 +1,6 @@
 # Run it (Windows, no building needed)
 
-Cutouts from your 3D models **without QR codes**: you drag each one onto the real item once, in VR.
+Cutouts from your 3D models **without QR codes**. The headset camera finds each item by its shape, or you drag it into place once.
 Checked in simulation only so far, not on a real headset.
 
 You need MSFS in VR through Virtual Desktop (VDXR), with its colour passthrough set up.
@@ -27,12 +27,30 @@ git pull
 
 1. Open `kit\cutout-maker.html` in Chrome or Edge and add your STL.
 2. Check **Real size**. Turn the model so it stands the way it does on your desk.
-3. Under **Place it with**, choose **By hand 1**. Press **Save model file**.
+3. Under **Place it with**, choose **Shape or hand 1**. Press **Save model file**.
 4. Run `kit\Open models folder.bat` and move `placed_1.eqp` from Downloads into it.
 
-For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **By hand 2** and save it too: a mouse moves, its cutout doesn't.
+For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **Shape or hand 2** and save it too. A flat area can't be found by shape, so you place it by hand.
 
-## In VR
+## Let it find the items by shape (experimental)
+
+This needs the Quest app: it sends small grey pictures from the headset camera to QRTracker on your PC, over your own network.
+They are used at once and not saved. Works in simulation; not yet tried with a real headset.
+
+1. Install `kit\QR extras\EquipmentQRTracker.apk` on the Quest: turn on Developer Mode in the Meta Horizon phone app, then use
+   Meta Quest Developer Hub on the PC. Uninstall an older copy of the app first if it refuses.
+2. On the PC, run `kit\QR extras\QRTracker.exe`. It should say `Shape 1: ready to look for it`. Allow it on private networks.
+3. In the headset: Library > Unknown Sources > Equipment QR Tracker > **Start tracking**, and allow the camera.
+4. Connect Virtual Desktop and start the test scene or MSFS.
+5. Look at the item from 40 to 75 cm and keep your head still for a few seconds, then look from another angle.
+
+QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none (best score 0.60, needs 0.88)`, try more light, a plain
+desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand level, the
+right way up, in the cutout maker, and its real size must be right. Take your hand off the item while it looks.
+
+If it settles on the wrong thing, close QRTracker and place the cutout by hand.
+
+## In VR (placing by hand)
 
 1. Start MSFS in VR. The cutouts appear in front of you within a few seconds.
 2. If one is black or solid green, press **Ctrl+Alt+C** until it matches Virtual Desktop's key colour.
@@ -60,7 +78,7 @@ QR codes can be tested here too. Places are kept separately for each program, so
 
 ## If nothing appears
 
-Open `log.txt` in the models folder. It should say `1.8.1-qr2` and `Hand-placed 1: model loaded`.
+Open `log.txt` in the models folder. It should say `1.8.1-qr3` and `Hand-placed 1: model loaded`.
 If there is no new log there, look in
 `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
 

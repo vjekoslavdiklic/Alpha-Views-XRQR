@@ -212,10 +212,10 @@ function down(name,data){const a=document.createElement('a');a.href=URL.createOb
 let sticking=false;const qsay=t=>{$('qmsg').textContent=t};
 function qpanel(){
   const it=items[sel],Q=$('qr');$('saveq').disabled=!it;if(!it){Q.innerHTML='';return}const s=it.s;
-  Q.innerHTML=`<div class="grid"><label class="f">Place it with<select id="code"><option value="0">Choose</option>${[...Array(16).keys()].map(k=>`<option value="${k+1}"${k+1===s.code?' selected':''}>${k<8?'QR code '+(k+1):'By hand '+(k-7)}</option>`).join('')}</select></label>
+  Q.innerHTML=`<div class="grid"><label class="f">Place it with<select id="code"><option value="0">Choose</option>${[...Array(16).keys()].map(k=>`<option value="${k+1}"${k+1===s.code?' selected':''}>${k<8?'QR code '+(k+1):'Shape or hand '+(k-7)}</option>`).join('')}</select></label>
   <label class="f">Code size, mm<input id="csize" type="number" min="30" max="300" value="${+s.csize}"></label><label class="f">Code turned, °<input id="spin" type="number" step="5" value="${+s.spin}"></label></div>
   <button id="stk" aria-pressed="${sticking}" style="margin-bottom:10px">${sticking?'Now click the model where the code is':s.st?'Move the code':'Place the code on the model'}</button>`;
-  $('code').onchange=e=>{s.code=+e.target.value;sticking=false;update(it);qpanel()};if(s.code>8){Q.querySelectorAll('label.f:not(:first-child),#stk').forEach(e=>e.remove());const n=document.createElement('p');n.className='note';n.textContent='You drag it onto the real one once in VR, and it stays there. Turn the model above so it stands the way it does on your desk.';Q.append(n);return}
+  $('code').onchange=e=>{s.code=+e.target.value;sticking=false;update(it);qpanel()};if(s.code>8){Q.querySelectorAll('label.f:not(:first-child),#stk').forEach(e=>e.remove());const n=document.createElement('p');n.className='note';n.textContent='With the Quest app and QRTracker running, it is found by its shape. Without them, you drag it onto the real one once in VR. Turn the model above so it stands the way it does on your desk.';Q.append(n);return}
   $('csize').oninput=e=>{s.csize=Math.min(300,Math.max(20,+e.target.value||80));update(it)};$('spin').oninput=e=>{s.spin=+e.target.value||0;update(it)};
   $('stk').onclick=()=>{sticking=!sticking;qpanel()};
 }
@@ -228,7 +228,7 @@ $('print').onclick=()=>{
 $('saveq').onclick=()=>{const it=items[sel];if(!it)return;
   if(example)return qsay('Add your own model first. The two shown are only examples.');
   const hand=it.s.code>8,no=hand?it.s.code-8:it.s.code;
-  if(!it.s.code)return qsay('Choose a QR code or "By hand" first.');if(!hand&&!it.s.st)return qsay('Place the code on the model first.');
+  if(!it.s.code)return qsay('Choose how to place it first.');if(!hand&&!it.s.st)return qsay('Place the code on the model first.');
   const twin=items.find(o=>o!==it&&o.s.code===it.s.code);if(twin)return qsay(`${twin.name} already uses that one. Give each model its own number.`);
   const name=`${hand?'placed':'equipment'}_${no}.eqp`;down(name,eqp(it));qsay(`Saved ${name} in your Downloads folder. Move it into %LOCALAPPDATA%\\AlphaViewsXR.`)};
 // ---------- drawing ----------

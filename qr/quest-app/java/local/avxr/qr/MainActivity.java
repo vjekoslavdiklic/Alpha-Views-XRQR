@@ -10,7 +10,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = (int) (24 * getResources().getDisplayMetrics().density); l.setPadding(p, p, p, p);
         TextView t = new TextView(this); t.setTextSize(24); t.setText("Equipment QR Tracker"); l.addView(t);
-        TextView d = new TextView(this); d.setTextSize(16); d.setText("Start QRTracker.exe on your PC, press Start here, then open Virtual Desktop. The camera runs until you press Stop. Only code positions are sent to your PC, never pictures."); l.addView(d);
+        TextView d = new TextView(this); d.setTextSize(16); d.setText("Start QRTracker.exe on your PC, press Start here, then open Virtual Desktop. The camera runs until you press Stop. It sends code positions to your PC. If you find items by shape, it also sends small grey camera pictures to QRTracker on your PC over your own network; they are not saved."); l.addView(d);
         ip = new EditText(this); ip.setHint("PC address, only if it isn't found by itself (like 192.168.1.20)"); ip.setInputType(InputType.TYPE_CLASS_PHONE); ip.setSingleLine(true);
         ip.setText(getSharedPreferences("s", 0).getString("ip", "")); l.addView(ip);
         go = new Button(this); go.setTextSize(20); go.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { press(); } }); l.addView(go);

@@ -29,6 +29,14 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 - `QrLiveTag` / `QrLive` in `qr_track.h` and `Tag` / `Live` in `QRTracker.cpp` must stay the same.
 - The cutout maker's `PAT` table must match `QrPose.matrix()`.
 
+## Finding items by shape
+
+`pc/stl_match.h`: the model's outline, drawn for 30 turns and about 12 distances, is slid over the picture's edges (oriented chamfer
+matching), the best 72 are fitted to the edges, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
+layer), so only place and turn are searched. The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.
+A find needs score 0.88 and a clear lead over the runner-up; the layer needs three in a row that agree. After that it is followed
+from its last place. Simulated results: `qr/tests/shape_sim.cpp`.
+
 ## Building
 
 - **GitHub:** the *Equipment QR kit* workflow builds everything; download `Equipment-QR-Kit` from its run.
@@ -40,6 +48,7 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 
 - Real-headset test: camera access while Virtual Desktop runs, camera calibration, delay, battery use
 - MSFS 2020 from the Microsoft Store: which AlphaViewsXR folder it reads
+- Shape search on real pictures: shiny or dark items, hands in view, camera noise
 - Smooth following of fast-moving items
 
 The Quest app uses [ZXing](https://github.com/zxing/zxing) 3.5.3 (Apache-2.0). Everything here is GPL-3.0, like Alpha Views XR.

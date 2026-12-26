@@ -10,7 +10,7 @@ static const int kQrMax = 8;  // QR codes
 static const int kQrAll = 16; // and after them the hand-placed ones
 #pragma pack(push, 4)
 struct QrLiveTag {
-    int32_t id;      // 1..8, 0 = empty
+    int32_t id;      // 1..8 = QR code, 9..16 = placed_<1-8>.eqp found by its shape, 0 = empty
     uint32_t count;  // goes up with every sighting
     double time;     // when the picture was taken, on Now()'s clock
     float q[4];      // QR -> head rotation (QR: x right, y up, z out of the paper)
@@ -20,10 +20,18 @@ struct QrLiveTag {
     float pad;
 };
 struct QrLive {
-    char magic[8];   // "AVQRLV1"
+    char magic[8];   // "AVQRLV2"
     uint32_t seq0;
-    QrLiveTag tag[kQrMax];
+    QrLiveTag tag[kQrAll];
     uint32_t seq1;   // same as seq0 when the file was read whole
+};
+// The other way: where the head is, for QRTracker's shape search (qr_head.bin).
+struct QrHeadOut {
+    char magic[8]; // "AVQRHD1"
+    uint32_t seq0;
+    double time;
+    float p[3], q[4];
+    uint32_t seq1;
 };
 #pragma pack(pop)
 
@@ -35,6 +43,7 @@ struct QrItem {
     long long stamp = -1;
     // Tracking
     uint32_t lastCount = 0;
+    int agree = 0;           // new sightings in a row that agree
     int good = 0;            // accepted sightings since it was (re)placed
     bool placed = false, haveCand = false;
     XMFLOAT3 pos{}, candPos{};
@@ -305,6 +314,28 @@ static bool QrOutline(const QrItem& it, XMVECTOR head, Window& out) {
     return true;
 }
 
+static bool QrHeld(int at);
+// The head's place, about 50 times a second, into the file QRTracker made.
+static void QrTellHead(const QrHead& h) {
+    static FILE* f = nullptr;
+    static double next = 0, nextOpen = 0;
+    static uint32_t seq = 0;
+    if (h.t < next) return;
+    next = h.t + 0.02;
+    if (!f) {
+        if (h.t < nextOpen) return;
+        nextOpen = h.t + 2;
+        f = fopen((g_dir + PATH_SEP "qr_head.bin").c_str(), "r+b");
+        if (!f) return;
+        setvbuf(f, nullptr, _IONBF, 0);
+    }
+    QrHeadOut o{ { 'A', 'V', 'Q', 'R', 'H', 'D', '1', 0 }, ++seq, h.t, { h.p.x, h.p.y, h.p.z }, { h.q.x, h.q.y, h.q.z, h.q.w }, seq };
+    if (fseek(f, 0, SEEK_SET) || fwrite(&o, sizeof o, 1, f) != 1) {
+        fclose(f);
+        f = nullptr;
+    }
+}
+
 // New sightings: only used when the head was nearly still, so the small delay of the camera doesn't matter.
 static void QrSightings(double now) {
     static FILE* f = nullptr;
@@ -323,14 +354,15 @@ static void QrSightings(double now) {
         f = nullptr;
         return;
     }
-    if (memcmp(L.magic, "AVQRLV1", 8) || L.seq0 != L.seq1) return;
+    if (memcmp(L.magic, "AVQRLV2", 8) || L.seq0 != L.seq1) return;
     for (const QrLiveTag& t : L.tag) {
-        if (t.id < 1 || t.id > kQrMax) continue;
+        if (t.id < 1 || t.id > kQrAll) continue;
+        const bool shape = t.id > kQrMax;
         QrItem& it = g_qr[t.id - 1];
         if (!it.loaded || t.count == it.lastCount) continue;
         if (now - t.time < 0.10) continue; // wait until the head's movement just after the picture is known too
         it.lastCount = t.count;
-        if (now - t.time > 0.8 || t.time > now) continue;
+        if (now - t.time > (shape ? 2.5 : 0.8) || t.time > now) continue; // the shape search can take a while
         bool finite = true;
         for (float v : t.q) finite = finite && std::isfinite(v);
         for (float v : t.dir) finite = finite && std::isfinite(v);
@@ -351,10 +383,19 @@ static void QrSightings(double now) {
         }
         if (!before || !after || move > 0.012f || turn > 0.02f) continue; // 12 mm, about 1 degree
         const XMVECTOR hq = XMLoadFloat4(&h->q);
-        XMVECTOR inHead = XMVectorSet(t.dir[0] * it.size + t.lens[0] + g_qrOff[0], t.dir[1] * it.size + t.lens[1] + g_qrOff[1],
-            t.dir[2] * it.size + t.lens[2] + g_qrOff[2], 0);
+        const float size = shape ? 1.0f : it.size;
+        XMVECTOR inHead = XMVectorSet(t.dir[0] * size + t.lens[0] + g_qrOff[0], t.dir[1] * size + t.lens[1] + g_qrOff[1],
+            t.dir[2] * size + t.lens[2] + g_qrOff[2], 0);
         XMVECTOR p = XMVector3Rotate(inHead, hq) + XMLoadFloat3(&h->p);
         XMVECTOR q = XMQuaternionNormalize(XMQuaternionMultiply(XMVectorSet(t.q[0], t.q[1], t.q[2], t.q[3]), hq));
+        if (shape) { // stands level: only its turn counts
+            float yaw = 2 * atan2f(XMVectorGetY(q), XMVectorGetW(q));
+            q = XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), yaw);
+            bool held = false;
+            for (int k = 0; k < (int)g_windows.size(); ++k)
+                if (g_windows[k].qr == t.id) held = held || QrHeld(k);
+            if (held) continue;
+        }
         it.lastSeen = now;
         auto off = [&](const XMFLOAT3& a, const XMFLOAT4& b, float& mm, float& rad) {
             mm = XMVectorGetX(XMVector3Length(p - XMLoadFloat3(&a)));
@@ -363,11 +404,13 @@ static void QrSightings(double now) {
         float d, a;
         if (it.placed) {
             off(it.pos, it.rot, d, a);
-            if (d < 0.02f && a < 0.07f) { // the same place: average it
+            if (d < (shape ? 0.03f : 0.02f) && a < (shape ? 0.35f : 0.07f) && (!shape || it.good > 0)) { // the same place: average it
                 float s = std::max(0.12f, 1.0f / ++it.good);
                 XMStoreFloat3(&it.pos, XMVectorLerp(XMLoadFloat3(&it.pos), p, s));
                 XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMQuaternionSlerp(XMLoadFloat4(&it.rot), q, s)));
                 it.haveCand = false;
+                it.agree = 0;
+                if (shape) it.unsaved = true, it.nextOutline = std::min(it.nextOutline, now);
                 continue;
             }
         }
@@ -378,14 +421,18 @@ static void QrSightings(double now) {
         XMStoreFloat4(&it.candRot, q);
         it.candTime = now;
         it.haveCand = true;
-        if (!agree) continue;
+        it.agree = agree ? it.agree + 1 : 0;
+        if (it.agree < (shape ? 2 : 1)) continue; // a shape needs three in a row
+        it.agree = 0;
         if (!it.placed || XMVectorGetX(XMVector3Length(p - XMLoadFloat3(&it.pos))) > 0.05f)
-            Log("QR %d: placed at %.3f %.3f %.3f (fit error %.2f px).\n", t.id, XMVectorGetX(p), XMVectorGetY(p), XMVectorGetZ(p), t.err);
+            Log(shape ? "Shape %d: found at %.3f %.3f %.3f (score %.2f).\n" : "QR %d: placed at %.3f %.3f %.3f (fit error %.2f px).\n",
+                shape ? t.id - kQrMax : t.id, XMVectorGetX(p), XMVectorGetY(p), XMVectorGetZ(p), t.err);
         it.pos = it.candPos;
         it.rot = it.candRot;
         it.placed = true;
         it.good = 1;
         it.nextOutline = 0;
+        if (shape) it.haveWin = false, it.unsaved = true; // the window moves there with its next outline
     }
 }
 
@@ -436,6 +483,7 @@ static void QrByHand(XMVECTOR head, XMVECTOR headRot) {
             it.win.pos = w.pos;
             it.win.rot = w.rot;
             it.unsaved = true;
+            it.good = 0; // moved by hand
             it.nextOutline = 0;
             break;
         }
@@ -465,6 +513,7 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
         XMStoreFloat3(&h.p, head);
         XMStoreFloat4(&h.q, headRot);
         g_qrHead.push_back(h);
+        QrTellHead(h);
         while (!g_qrHead.empty() && now - g_qrHead.front().t > 1.0) g_qrHead.erase(g_qrHead.begin());
         QrSightings(now);
         if (!g_calibrating) QrByHand(head, headRot);
@@ -504,7 +553,7 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
             else if ((int)g_windows.size() < kMaxWindows) g_windows.push_back(it.win);
         } else if (at >= 0) {
             g_windows.erase(g_windows.begin() + at);
-            g_selected = -1;
+            if (g_selected >= at) g_selected = -1;
             for (auto& hd : g_hand)
                 if (hd.win >= at) {
                     hd.mode = GRAB_NONE;
