@@ -48,6 +48,16 @@ For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **By 
 
 If everything is shifted after a restart: Ctrl+Alt+E, then "Hold to move all windows" on the guide panel.
 
+## Test without MSFS
+
+1. Connect the headset through Virtual Desktop, as for MSFS.
+2. Run `kit\Alpha Views XR QR\AlphaViewsXRTest.exe`. You see a spinning cube, and your cutouts appear in front of you.
+3. Click its window on the PC and press **3** for a solid blue background, so cutouts are easy to see. Use green or pink as the key colour, not blue.
+4. The Ctrl+Alt keys work as in MSFS. **R** recentres, **Esc** quits.
+
+Leave it running while you work on a model: a changed `.eqp` file in the models folder is loaded within a few seconds.
+QR codes can be tested here too. Places are kept separately for each program, so you still place the cutouts once in MSFS.
+
 ## If nothing appears
 
 Open `log.txt` in the models folder. It should say `1.8.1-qr2` and `Hand-placed 1: model loaded`.
