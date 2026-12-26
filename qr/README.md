@@ -32,10 +32,11 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 ## Finding items by shape
 
 `pc/stl_match.h`: the model's outline, drawn for 30 turns and about 12 distances, is slid over the picture's edges (oriented chamfer
-matching), the best 110 are fitted to the edges, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
+matching), about 800 candidates get a rough fit, the best 64 a full one, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
 layer), so place and turn are searched for something standing level, then the same for leaning about 16 and 29 degrees, in turns (`qr/tests/tilt_sim.cpp`). The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.
-A find needs score 0.80 and a clear lead over the runner-up; the layer needs three in a row that agree. After that it is followed
+A find needs score 0.80 and a clear lead over the runner-up, or for telling outlines (a joystick) 67% of the outline and a lead of 0.10; the layer needs three in a row that agree. After that it is followed
 from its last place. Simulated results: `qr/tests/shape_sim.cpp`. `QRTracker debug` saves real pictures (`shot_<n>.bin`), and `qr/tests/replay.cpp` repeats the search on them.
+`qr/tests/feed_shots.py` sends them through the running QRTracker: test there too, not only with replay.
 First real pictures (Quest 3, black mouse, dim desk): right in 6 of 10, scores 0.81 to 0.94; wrong ones up to 0.70.
 Two-tone items (a joystick) are judged by their outline alone when it has enough character: right in 8 of 8 pictures where it stood free.
 

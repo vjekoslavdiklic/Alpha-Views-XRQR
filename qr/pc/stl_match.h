@@ -20,7 +20,7 @@ struct Pose { V3 t{}; float yaw = 0, tx = 0, tz = 0; };    // middle in camera a
 struct Found { bool ok = false; Pose p; float score = 0, second = 0, inliers = 0, contrast = 0, full = 1;
     // Limits from real pictures (see qr/README.md)
     bool Sure() const { float k = hypotf(p.tx, p.tz) > .17f ? 1.f : 0.f; // tilted ones have more ways to go wrong
-        return ok && ((score >= .80f + .04f*k && score - second > .10f + .02f*k) || (full < .78f && inliers >= .70f + .04f*k && score - second > .075f + .015f*k)); } };
+        return ok && ((full >= .78f && score >= .80f + .04f*k && score - second > .10f + .02f*k) || (full < .78f && inliers >= .67f + .03f*k && score - second > .10f + .02f*k)); } };
 struct Pt { float x, y, nx, ny; };                         // outline point and outward direction
 struct Mesh { std::vector<V3> v; float r = 0; };           // triangles, metres, middle at 0, room axes (x right, y up, z to the viewer)
 
@@ -85,7 +85,7 @@ static Edges FindEdges(const Grey& g0) {
     }
     return E;
 }
-struct Fit { Pose p; float score = 0, in = 0, con = 0; };
+struct Fit { Pose p; float score = 0, in = 0, con = 0, full = 1; };
 // How much of its hull the outline fills: about 0.95 for a mouse, 0.6 for a joystick. A shape with character can't be mistaken for a
 // box or a shadow, so there the outline itself is enough, and it may be dark in one place and light in another.
 static float Fullness(const std::vector<Pt>& P) {
@@ -106,12 +106,14 @@ static bool Score(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose
     if (cnt < 90) return false;
     double mi = si/k, mo = so/k, sd = sqrt(std::max(1e-6, (si2/k - mi*mi + so2/k - mo*mo)/2)); float sep = float(std::min(2.5, fabs(mi-mo)/(sd+.08)))/2.5f;
     float pol = in ? fabsf(2.f*pos/in - 1) : 0; // one side brighter all the way round
-    o.p = p; o.in = float(in)/cnt; o.con = con/std::max(1, in); o.score = o.in * (.40f + .30f*sep + .30f*pol); return true;
+    o.p = p; o.in = float(in)/cnt; o.con = con/std::max(1, in); o.score = o.in * (.40f + .30f*sep + .30f*pol);
+    o.full = Fullness(P); if (o.full < .78f) o.score = std::max(o.score, o.in * (.80f + .20f*(.5f*sep + .5f*pol))); // a telling outline counts by itself
+    return true;
 }
 // Moves the pose until the model's outline lies on the picture's edges, then scores it.
-static bool Refine(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose p, Fit& o, float reach0 = 9) {
+static bool Refine(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose p, Fit& o, float reach0 = 9, int rounds = 12) {
     std::vector<Pt> P, Q[4]; const int n = 90;
-    for (int it = 0; it < 12; ++it) {
+    for (int it = 0; it < rounds; ++it) {
         if (!Outline(me, c, W, p, n, P)) return false;
         float H[4][4] = {}, b[4] = {}, reach = std::max(2.5f, reach0 * powf(.8f, float(it)));
         // How each outline point moves with x, y, distance, turn: by drawing the outline's 3D effect numerically on its middle
@@ -163,7 +165,10 @@ static Mesh MakeMesh(std::vector<V3> v) { Mesh m; m.v = std::move(v); for (V3 a 
 static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float near_ = .25f, float far_ = .85f, int threads = 0, int ring = 0) {
     // ring 0: standing level (up to about 10 degrees off). 1 and 2: leaning about 16 and 29 degrees, in eight directions.
     Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); Grey half = Half(Blur(g)); Edges E = FindEdges(half); Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
-    struct Cand { float s; Pose p; }; std::vector<Cand> all; const int Y = ring ? 20 : 30, B = ring ? 4 : 5, K = ring ? 8 : 1; const float zs = ring ? 1.15f : 1.1f, lean = ring == 1 ? .28f : ring == 2 ? .51f : 0; int nz = int(ceilf(logf(far_/near_)/logf(zs)));
+    if (me.r > .1f) { far_ = std::max(far_, std::min(1.3f, me.r * 8)); // big things can be seen from further away, and are often partly out of the picture: go on past its edges
+        const int P = 44; for (auto& d : E.dt) { std::vector<uint8_t> o(size_t(E.w+2*P)*(E.h+2*P), 15); for (int y = 0; y < E.h; ++y) for (int x = 0; x < E.w; ++x) { bool rim = x < 3 || y < 3 || x >= E.w-3 || y >= E.h-3; if (!rim) o[size_t(y+P)*(E.w+2*P)+x+P] = d[size_t(y)*E.w+x]; } d.swap(o); }
+        hc.w += 2*P; hc.h += 2*P; hc.cx += P; hc.cy += P; }
+    struct Cand { float s; Pose p; float raw = 0; }; std::vector<Cand> all; const int Y = ring ? 20 : 30, B = ring ? 4 : 5, K = ring ? 8 : 1; const float zs = ring ? 1.15f : 1.1f, lean = ring == 1 ? .28f : ring == 2 ? .51f : 0; int nz = int(ceilf(logf(far_/near_)/logf(zs)));
     int nt = threads ? threads : std::max(1u, std::thread::hardware_concurrency()); std::vector<std::vector<Cand>> part(nt); std::vector<std::thread> th;
     for (int id = 0; id < nt; ++id) th.emplace_back([&, id] {
         std::vector<Pt> P; auto& mine = part[id];
@@ -171,15 +176,27 @@ static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W
             int iy = job % Y, iz = job / Y % nz, ib = job / Y / nz % B, ik = job / Y / nz / B; float z = near_*powf(zs, iz+.5f), v = (ib+.5f)/B*hc.h, yaw = iy*6.2831853f/Y; Pose p; p.yaw = yaw; p.tx = lean*cosf(ik*6.2831853f/K); p.tz = lean*sinf(ik*6.2831853f/K); p.t = { 0, (v-hc.cy)/hc.f*z, z }; p.t.x = 0;
             if (!Outline(me, hc, W, p, 64, P)) continue; float ox = hc.cx, oy = v; int M = (int)P.size(); std::vector<int> X(M), Q(M), bn(M); int lx = 9999, hx = -9999, ly = 9999, hy = -9999;
             for (int i = 0; i < M; ++i) { X[i] = (int)floorf(P[i].x-ox); Q[i] = (int)floorf(P[i].y-oy); float a = atan2f(P[i].ny, P[i].nx); if (a < 0) a += 3.14159265f; bn[i] = int(a/3.14159265f*BINS+.5f)%BINS; lx = std::min(lx, X[i]); hx = std::max(hx, X[i]); ly = std::min(ly, Q[i]); hy = std::max(hy, Q[i]); }
-            struct L { const uint8_t* p; }; std::vector<L> T(M); int step = ring ? 3 : 2; std::vector<Cand> top;
+            struct L { const uint8_t* p; }; std::vector<L> T(M); int step = ring ? 3 : 2; std::vector<Cand> top; double sum = 0, sq = 0; long cnt = 0;
             for (int y = std::max(-ly+1, ib*hc.h/B); y < std::min(hc.h-hy-1, (ib+1)*hc.h/B); y += step) { for (int i = 0; i < M; ++i) T[i].p = &E.dt[bn[i]][size_t(y+Q[i])*hc.w] + X[i];
-                for (int x = -lx+1; x < hc.w-hx-1; x += step) { int s = 0; for (int i = 0; i < M; ++i) s += T[i].p[x]; float sc = s/(4.f*M); if (sc > 4.6f) continue; if ((int)top.size() == 6 && sc >= top.back().s) continue;
+                for (int x = -lx+1; x < hc.w-hx-1; x += step) { int s = 0; for (int i = 0; i < M; ++i) s += T[i].p[x]; float sc = s/(4.f*M); sum += sc; sq += sc*sc; ++cnt; if (sc > 4.6f) continue; if ((int)top.size() == 6 && sc >= top.back().s) continue;
                     Pose q = p; q.t = { (x-hc.cx)/hc.f*z, (y-hc.cy)/hc.f*z, z }; bool near1 = false; for (auto& t : top) if (fabsf(t.p.t.x-q.t.x) < 8*z/hc.f && fabsf(t.p.t.y-q.t.y) < 8*z/hc.f) { near1 = true; if (sc < t.s) { t.s = sc; t.p = q; } } if (!near1) top.push_back({ sc, q });
                     std::sort(top.begin(), top.end(), [](const Cand& a, const Cand& b) { return a.s < b.s; }); if (top.size() > 6) top.pop_back(); } }
-            mine.insert(mine.end(), top.begin(), top.end());
+            // Small, simple outlines match something by luck more often than large ones: what counts is how far it stands out for this one.
+            if (cnt > 30) { double av = sum/cnt, sd = sqrt(std::max(.01, sq/cnt - av*av)); for (auto& t : top) { t.raw = t.s; t.s = float((t.s - av)/sd); } mine.insert(mine.end(), top.begin(), top.end()); }
         } });
     for (auto& t : th) t.join(); for (auto& m : part) all.insert(all.end(), m.begin(), m.end()); std::sort(all.begin(), all.end(), [](const Cand& a, const Cand& b) { return a.s < b.s; });
-    std::vector<Cand> keep; for (auto& a : all) { int same = 0; for (auto& k : keep) if (Differ(a.p, k.p) < .05f) { float d = fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)) + hypotf(a.p.tx-k.p.tx, a.p.tz-k.p.tz); same += d < .3f ? 9 : 1; } if (same < (ring ? 8 : 4)) keep.push_back(a); if (keep.size() >= (ring ? 170 : 110)) break; }
+    // Half of the candidates by how far they stand out, half by the plain match: each finds items that the other misses.
+    std::vector<Cand> keep; for (int way = 0; way < 2; ++way) {
+        if (way) std::sort(all.begin(), all.end(), [](const Cand& a, const Cand& b) { return a.raw < b.raw; });
+        const size_t most = 420 * (way + 1);
+        for (auto& a : all) { if (keep.size() >= most) break; int same = 0; for (auto& k : keep) if (Differ(a.p, k.p) < .05f) { float d = fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)) + hypotf(a.p.tx-k.p.tx, a.p.tz-k.p.tz); same += d < .3f ? 9 : 1; } if (same < (ring ? 8 : 4)) keep.push_back(a); }
+    }
+    { // A rough fit for all of these; only the best go on.
+        std::vector<Fit> R(keep.size()); std::vector<char> ok(keep.size(), 0); std::vector<int> o; th.clear();
+        for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < keep.size(); i += nt) ok[i] = Refine(me, c, W, g, keep[i].p, R[i], 9, 4); }); for (auto& t : th) t.join();
+        for (size_t i = 0; i < keep.size(); ++i) if (ok[i]) o.push_back((int)i); std::sort(o.begin(), o.end(), [&](int a, int b) { return R[a].score > R[b].score; });
+        std::vector<Cand> next; for (int i : o) { Cand k = keep[i]; k.p = R[i].p; int same = 0; for (auto& q : next) same += Differ(q.p, k.p) < .03f && fabsf(remainderf(q.p.yaw-k.p.yaw, 6.2831853f)) + hypotf(q.p.tx-k.p.tx, q.p.tz-k.p.tz) < .2f; if (!same) next.push_back(k); if (next.size() >= 64) break; } keep.swap(next);
+    }
     std::vector<Fit> F(keep.size()); std::vector<char> good(keep.size(), 0); th.clear();
     for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < keep.size(); i += nt) good[i] = Refine(me, c, W, g, keep[i].p, F[i]); }); for (auto& t : th) t.join();
     { std::vector<int> o; for (size_t i = 0; i < F.size(); ++i) if (good[i]) o.push_back((int)i); std::sort(o.begin(), o.end(), [&](int a, int b) { return F[a].score > F[b].score; }); if (o.size() > 12) o.resize(12); th.clear(); for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < o.size(); i += nt) Polish(me, c, W, g, F[o[i]]); }); for (auto& t : th) t.join(); }

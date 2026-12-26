@@ -365,7 +365,7 @@ static void QrSightings(double now) {
         if (!it.loaded || t.count == it.lastCount) continue;
         if (now - t.time < 0.10) continue; // wait until the head's movement just after the picture is known too
         it.lastCount = t.count;
-        if (now - t.time > (shape ? 3.5 : 0.8) || t.time > now) continue; // the shape search can take a while
+        if (now - t.time > (shape ? 7.0 : 0.8) || t.time > now) continue; // the shape search can take a while
         bool finite = true;
         for (float v : t.q) finite = finite && std::isfinite(v);
         for (float v : t.dir) finite = finite && std::isfinite(v);
@@ -417,7 +417,7 @@ static void QrSightings(double now) {
         }
         // Somewhere new: believe it when two sightings in a row are close to each other.
         if (it.haveCand) off(it.candPos, it.candRot, d, a);
-        bool agree = it.haveCand && now - it.candTime < (shape ? 6 : 2.5) && d < 0.04f && a < 0.2f;
+        bool agree = it.haveCand && now - it.candTime < (shape ? 10 : 2.5) && d < 0.04f && a < 0.2f;
         XMStoreFloat3(&it.candPos, p);
         XMStoreFloat4(&it.candRot, q);
         it.candTime = now;
@@ -530,7 +530,7 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
         XMStoreFloat4(&h.q, headRot);
         g_qrHead.push_back(h);
         QrTellHead(h);
-        while (!g_qrHead.empty() && now - g_qrHead.front().t > 4.0) g_qrHead.erase(g_qrHead.begin());
+        while (!g_qrHead.empty() && now - g_qrHead.front().t > 8.0) g_qrHead.erase(g_qrHead.begin());
         QrSightings(now);
         if (!g_calibrating) QrByHand(head, headRot);
         // One outline per frame at most, each about 12 times a second.

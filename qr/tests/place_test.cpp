@@ -38,6 +38,12 @@ int main(int, char** v) {
     Check(Dist(it.pos, p1) < 1e-4f && fabsf(it.rot.y - q1.y) < 1e-4f, "remembered after a restart");
     g_windows.clear(); run(150); Check(Find() && Dist(it.pos, p1) < 1e-4f, "loading a preset doesn't lose it");
     QrToFront(); run(100); Check(Dist(it.pos, p0) < 1e-4f, "Ctrl+Alt+H brings it back in front");
+    { // two items: each goes its own way
+        QrItem& two = g_qr[9]; two.v = it.v; two.loaded = two.placed = two.settled = true; two.stamp = -1; two.pos = { it.pos.x + 0.4f, it.pos.y, it.pos.z }; g_qrNextScan = Now() + 60; run(300);
+        XMFLOAT3 a0 = it.pos, b0 = two.pos; int wa = -1, wb = -1; for (int k = 0; k < (int)g_windows.size(); ++k) (g_windows[k].qr == 9 ? wa : g_windows[k].qr == 10 ? wb : wa) = k;
+        g_hand[0].mode = GRAB_MOVE; g_hand[0].win = wb; for (int k = 0; k < 10; ++k) { g_windows[wb].pos.z -= 0.01f; run(20); } g_hand[0].mode = GRAB_NONE; g_hand[0].win = -1; run(200);
+        Check(Dist(it.pos, a0) < 1e-5f && Dist(two.pos, { b0.x, b0.y, b0.z - 0.1f }) < 0.01f, "moving one item leaves the other alone");
+    }
     Check(WriteWindows(g_dir + "/w.cfg") && ReadWindows(g_dir + "/w.cfg", nullptr) && g_windows.empty(), "never saved among normal windows");
     printf(bad ? "FAILED\n" : "hand placing: PASS\n"); return bad != 0;
 }
