@@ -266,6 +266,8 @@ struct Window {
     // Depth calibration pair (1.7.0): 1 = flat window on the real steering wheel, 2 = box moved until it cuts out
     // the game's wheel. Made by the guide's Calibrate depth button and never saved.
     int calib = 0;
+    // Follows this QR code (1..8, qr_track.h): made every frame from a 3D model and never saved.
+    int qr = 0;
 };
 // Can't be moved or turned by grabbing (position and all three angles locked).
 static bool Pinned(const Window& w) { return (w.lock & LOCK_POS) && (w.lock & LOCK_ANGLE) == LOCK_ANGLE; }
@@ -1368,10 +1370,10 @@ static bool WriteWindows(const std::string& path) {
     const std::vector<Window>& list = g_calibrating ? g_calibStash : g_windows;
     int saved = 0;
     for (auto& w : list)
-        if (!w.calib) ++saved;
+        if (!w.calib && !w.qr) ++saved;
     fprintf(f, "%d %d\n", saved, g_windowsEnabled ? 1 : 0);
     for (auto& w : list) {
-        if (w.calib) continue;
+        if (w.calib || w.qr) continue;
         fprintf(f, "%f %f %f %f %f %f %f %f %f %f %f %f %f %d %d %d %d %f %d", w.pos.x, w.pos.y, w.pos.z, w.rot.x, w.rot.y, w.rot.z,
             w.rot.w, w.hw, w.hh, w.radius[0], w.radius[1], w.radius[2], w.radius[3], 0, 0, 0, 0, w.hd, IsShape(w) ? (int)w.pts.size() : 0);
         if (IsShape(w))
@@ -2603,7 +2605,7 @@ static void SelectCalib() {
 // Ends calibrating: your windows come back (plus any made meanwhile), the calibration one goes.
 static void EndCalibration() {
     for (auto& w : g_windows)
-        if (!w.calib) g_calibStash.push_back(w);
+        if (!w.calib && !w.qr) g_calibStash.push_back(w);
     g_windows = std::move(g_calibStash);
     g_calibStash.clear();
     g_calibrating = false;
@@ -2623,6 +2625,7 @@ static void StartCalibration() {
     fwd = XMVectorSetY(fwd, 0);
     fwd = XMVectorGetX(XMVector3Length(fwd)) < 0.1f ? XMVectorSet(0, 0, -1, 0) : XMVector3Normalize(fwd);
     g_calibStash = std::move(g_windows);
+    g_calibStash.erase(std::remove_if(g_calibStash.begin(), g_calibStash.end(), [](const Window& w) { return w.qr != 0; }), g_calibStash.end());
     g_windows.clear();
     Window w;
     XMStoreFloat3(&w.pos, g_head + fwd * 0.50f - up * 0.20f);
@@ -4086,7 +4089,8 @@ static void DrawLaser(const HandState& h) {
     }
 }
 
-static void UpdateFrame(XrSpace space, XrTime time, XMVECTOR head) {
+#include "qr_track.h"
+static void UpdateFrame(XrSpace space, XrTime time, XMVECTOR head, XMVECTOR headRot) {
     double now = Now();
     double dt = g_lastUpdate > 0 ? std::min(0.1, now - g_lastUpdate) : 0;
     g_lastUpdate = now;
@@ -4096,6 +4100,7 @@ static void UpdateFrame(XrSpace space, XrTime time, XMVECTOR head) {
         EndCalibration();
         Log("Depth calibration cancelled.\n");
     }
+    QrUpdate(space, head, headRot);
     g_maskInst.clear();
     g_uiInst.clear();
     g_winTris.clear();
@@ -6490,6 +6495,13 @@ static XMVECTOR HeadFromViews(const XrView* v, uint32_t n) {
     return n ? p / float(n) : p;
 }
 
+// The head's rotation: halfway between the eyes'.
+static XMVECTOR HeadRotFromViews(const XrView* v, uint32_t n) {
+    if (!n) return XMQuaternionIdentity();
+    XMVECTOR q = Q(v[0].pose.orientation);
+    return n > 1 ? XMQuaternionNormalize(XMQuaternionSlerp(q, Q(v[1].pose.orientation), 0.5f)) : q;
+}
+
 static XrResult XRAPI_CALL Hook_xrDestroySession(XrSession session) {
     {
         std::lock_guard<std::mutex> lk(g_mutex);
@@ -6788,7 +6800,8 @@ static XrResult XRAPI_CALL Hook_xrReleaseSwapchainImage(XrSwapchain sc, const Xr
             }
             if (g_updatedFor != vtime) {
                 SelfSync();
-                UpdateFrame(vspace, vtime, HeadFromViews(views.data(), (uint32_t)views.size()));
+                UpdateFrame(vspace, vtime, HeadFromViews(views.data(), (uint32_t)views.size()),
+                    HeadRotFromViews(views.data(), (uint32_t)views.size()));
                 g_updatedFor = vtime;
             }
             if (HasAnythingToDraw()) {
@@ -6964,7 +6977,7 @@ static XrResult XRAPI_CALL Hook_xrEndFrame(XrSession session, const XrFrameEndIn
         }
         if (g_updatedFor != info->displayTime) {
             SelfSync();
-            UpdateFrame(proj.space, info->displayTime, HeadFromViews(vv.data(), proj.viewCount));
+            UpdateFrame(proj.space, info->displayTime, HeadFromViews(vv.data(), proj.viewCount), HeadRotFromViews(vv.data(), proj.viewCount));
             g_updatedFor = info->displayTime;
         }
         if (!HasAnythingToDraw()) return nEndFrame(session, info);

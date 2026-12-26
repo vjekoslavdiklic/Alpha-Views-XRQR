@@ -1,0 +1,21 @@
+#!/bin/bash
+# Whole-chain test without a headset: a simulated camera sees code 1, the app's code measures it, QRTracker receives it and the
+# layer draws the cutout in the project's test harness. Needs cmake, g++, a JDK, python3 with numpy + opencv, and a Vulkan driver
+# (Mesa lavapipe is fine). Usage: qr/dev/test-linux.sh [build folder]
+set -euo pipefail
+R=$(cd "$(dirname "$0")/../.." && pwd); B=${1:-$R/build}; T=$(mktemp -d); echo "Results in $T"
+cmake -S "$R" -B "$B" -DAVXR_HARNESS=ON -DCMAKE_BUILD_TYPE=Release > "$T/cmake.txt"; cmake --build "$B" -j > "$T/build.txt"
+g++ -std=c++17 -O2 -w "$R/qr/pc/QRTracker.cpp" -o "$T/qrtracker"
+Z=${ZXING_JAR:-$R/qr/quest-app/zxing-core-3.5.3.jar}; [ -f "$Z" ] || curl -fsSL -o "$Z" https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
+mkdir "$T/cls"; javac -nowarn -cp "$Z" -d "$T/cls" "$R/qr/quest-app/java/local/avxr/qr/QrPose.java" "$R"/qr/tests/*.java
+java -cp "$Z:$T/cls" Tilt
+run() { # name, yaw pitch x y z, then where it moves to (x)
+    local D=$T/$1; mkdir -p "$D/data"; echo '1.0 0 0 0 1 1' > "$D/data/settings.cfg"; echo '0 1' > "$D/data/windows_AVXR_Harness.cfg"; cp "$R/qr/tests/equipment_1.eqp" "$D/data/"
+    ALPHA_VIEWS_DIR=$D/data "$T/qrtracker" > "$D/tracker.txt" & local P=$!; sleep 1
+    java -cp "$Z:$T/cls" Chain send $2 $3 $4 $5 $6 400 ${7:-} > "$D/camera.txt" & local J=$!; sleep 3
+    (cd "$D"; ALPHA_VIEWS_DIR=$D/data HARNESS_NODEPTH=1 "$B/xr_harness" "$B/libXR_APILAYER_GMO_alpha_views_xr.so" vulkan out.png ${FRAMES:-450} > harness.txt)
+    kill $J $P 2>/dev/null || true; wait $J $P 2>/dev/null || true; grep placed "$D/data/log.txt" || true
+    python3 "$R/qr/tests/cmp.py" "$D" $2 $3 ${7:-$4} $5 $6 && echo "$1: PASS" || { echo "$1: FAIL"; exit 1; }
+}
+run still 0.25 -0.3 -0.12 -0.10 -0.62
+run moved_then_hidden -0.5 -0.5 0.10 -0.05 -0.55 -0.14

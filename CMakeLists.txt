@@ -120,14 +120,14 @@ else()
 endif()
 
 set(LAYER_NAME XR_APILAYER_GMO_alpha_views_xr)
-set(LAYER_SOURCES layer.cpp render_vk.h camera_vr.h guide_font.h ${SHADER_HEADERS})
+set(LAYER_SOURCES layer.cpp qr_track.h render_vk.h camera_vr.h guide_font.h ${SHADER_HEADERS})
 if(WIN32)
     list(APPEND LAYER_SOURCES version.rc guide_icons.rc)
 endif()
 add_library(${LAYER_NAME} SHARED ${LAYER_SOURCES})
 target_include_directories(${LAYER_NAME} PRIVATE ${openxr_SOURCE_DIR}/include ${VULKAN_DIR}/include ${OPENVR_DIR}/headers ${SHADER_OUT} ${SPIRV_DIR})
 target_compile_definitions(${LAYER_NAME} PRIVATE
-    LAYER_VERSION="${PROJECT_VERSION}"
+    LAYER_VERSION="${PROJECT_VERSION}-qr1"
     VER_MAJOR=${PROJECT_VERSION_MAJOR} VER_MINOR=${PROJECT_VERSION_MINOR} VER_PATCH=${PROJECT_VERSION_PATCH})
 
 if(WIN32)
@@ -172,6 +172,14 @@ endif()
 add_custom_command(TARGET ${LAYER_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LAYER_MANIFEST} $<TARGET_FILE_DIR:${LAYER_NAME}>/${LAYER_NAME}.json
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OPENVR_DIR}/${OPENVR_BIN} $<TARGET_FILE_DIR:${LAYER_NAME}>)
+
+# QR tracking: receives code positions from the Quest app (qr/).
+if(WIN32)
+    add_executable(QRTracker qr/pc/QRTracker.cpp)
+    target_compile_definitions(QRTracker PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(QRTracker PRIVATE ws2_32)
+    set_target_properties(QRTracker PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+endif()
 
 # Test harness (not shipped): a pretend runtime + game that drives the layer and saves what it drew
 # (tests/run_harness.ps1). Needs the Vulkan loader to link against (Vulkan SDK, or libvulkan-dev).

@@ -1,0 +1,37 @@
+name: Equipment QR kit
+on:
+  push:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null'
+      - run: qr/quest-app/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: quest-app, path: qr/quest-app/out/EquipmentQRTracker.apk }
+  windows:
+    runs-on: windows-latest
+    needs: quest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - uses: actions/download-artifact@v4
+        with: { name: quest-app, path: apk }
+      - name: Put the kit together
+        shell: pwsh
+        run: |
+          $l = 'kit/Alpha Views XR QR'; New-Item -ItemType Directory -Force $l | Out-Null
+          Copy-Item build/Release/XR_APILAYER_GMO_alpha_views_xr.dll, build/Release/XR_APILAYER_GMO_alpha_views_xr.json, build/Release/openvr_api.dll $l
+          Copy-Item packaging/Install.bat, packaging/Uninstall.bat, packaging/install.ps1, packaging/uninstall.ps1, packaging/README.txt, packaging/LICENSE.txt, packaging/THIRD_PARTY_NOTICES.txt $l
+          Copy-Item build/Release/QRTracker.exe, apk/EquipmentQRTracker.apk, qr/cutout-maker/cutout-maker.html kit
+          Copy-Item qr/KIT-README.txt kit/README.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: Equipment-QR-Kit, path: kit }

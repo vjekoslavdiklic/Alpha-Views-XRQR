@@ -1,0 +1,42 @@
+# Equipment QR tracking
+
+Stick a QR code on a yoke, throttle or panel, and its cutout finds it and takes its shape from the item's 3D model.
+**First test version: tested with a simulated camera and headset only, not yet on a real Quest 3 or in MSFS.**
+
+Setup and troubleshooting for users: [KIT-README.txt](KIT-README.txt).
+
+## How it fits together
+
+| Part | Where | Does |
+|---|---|---|
+| Cutout maker | `cutout-maker/cutout-maker.html` | STL/OBJ + where the code is stuck -> `equipment_<1-8>.eqp`; prints the codes |
+| Quest app | `quest-app/` | Finds codes AVXR1 to AVXR8 with the passthrough camera, sends their poses over UDP port 47991 |
+| QRTracker | `pc/QRTracker.cpp` | Receives them, matches the clocks, writes `qr_live.bin` |
+| Layer | `../qr_track.h` | QR in head space + head pose = place in the game; draws the model's outline as a free-shape window |
+
+Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
+
+## Things to know before changing it
+
+- Code axes: x right, y up, z out of the paper. Head and world axes are OpenXR's; camera axes are x right, y down, z forward.
+- Android's `LENS_POSE_ROTATION` turns head axes into camera axes, so QRTracker uses its inverse.
+- Distances from the app are in code widths. The real size comes from the `.eqp` file, so changing a code's size needs no new app.
+- Sightings count only while the head is nearly still (12 mm, about 1 degree, within 0.12 s), which hides camera delay.
+- A new place needs two sightings that agree. After that, nearby sightings are averaged. A hidden code keeps its last place.
+- `QrLiveTag` / `QrLive` in `qr_track.h` and `Tag` / `Live` in `QRTracker.cpp` must stay the same.
+- The cutout maker's `PAT` table must match `QrPose.matrix()`.
+
+## Building
+
+- **GitHub:** the *Equipment QR kit* workflow builds everything; download `Equipment-QR-Kit` from its run.
+- **Windows:** `cmake -S . -B build -A x64`, then `cmake --build build --config Release` (Visual Studio 2022 and the Windows SDK).
+- **Quest app:** `qr/quest-app/build.sh`. Never commit `key.p12`.
+- **Test without a headset (Linux):** `qr/dev/test-linux.sh`.
+
+## Still to do
+
+- Real-headset test: camera access while Virtual Desktop runs, camera calibration, delay, battery use
+- MSFS 2020 from the Microsoft Store: which AlphaViewsXR folder it reads
+- Smooth following of fast-moving items
+
+The Quest app uses [ZXing](https://github.com/zxing/zxing) 3.5.3 (Apache-2.0). Everything here is GPL-3.0, like Alpha Views XR.

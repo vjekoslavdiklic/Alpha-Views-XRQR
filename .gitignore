@@ -9,3 +9,8 @@ packaging/gestures_preview.png
 *.user
 .vs/
 injector/*.exe
+
+# QR tracking
+qr/quest-app/out/
+qr/quest-app/*.jar
+qr/quest-app/*.p12
