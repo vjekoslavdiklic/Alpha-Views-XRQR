@@ -37,8 +37,8 @@ For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **Sha
 This needs the Quest app: it sends small grey pictures from the headset camera to QRTracker on your PC, over your own network.
 They are used at once and not saved. Works in simulation; not yet tried with a real headset.
 
-1. Install `kit\QR extras\EquipmentQRTracker.apk` on the Quest: turn on Developer Mode in the Meta Horizon phone app, then use
-   Meta Quest Developer Hub on the PC. Uninstall an older copy of the app first if it refuses.
+1. Turn on Developer Mode in the Meta Horizon phone app and install Meta Quest Developer Hub on the PC. Connect the Quest by USB,
+   put it on and allow USB debugging. Then run `kit\QR extras\Install Quest app.bat`. It installs the app and opens it.
 2. On the PC, run `kit\QR extras\QRTracker.exe`. It should say `Shape 1: ready to look for it`. Allow it on private networks.
 3. In the headset: Library > Unknown Sources > Equipment QR Tracker > **Start tracking**, and allow the camera.
 4. Connect Virtual Desktop and start the test scene or MSFS.
