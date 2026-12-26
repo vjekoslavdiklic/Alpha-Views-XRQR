@@ -28,10 +28,9 @@ jobs:
       - name: Put the kit together
         shell: pwsh
         run: |
-          $l = 'kit/Alpha Views XR QR'; New-Item -ItemType Directory -Force $l | Out-Null
-          Copy-Item build/Release/XR_APILAYER_GMO_alpha_views_xr.dll, build/Release/XR_APILAYER_GMO_alpha_views_xr.json, build/Release/openvr_api.dll $l
-          Copy-Item packaging/Install.bat, packaging/Uninstall.bat, packaging/install.ps1, packaging/uninstall.ps1, packaging/README.txt, packaging/LICENSE.txt, packaging/THIRD_PARTY_NOTICES.txt $l
-          Copy-Item build/Release/QRTracker.exe, apk/EquipmentQRTracker.apk, qr/cutout-maker/cutout-maker.html kit
-          Copy-Item qr/KIT-README.txt kit/README.txt
+          $l = 'kit/Alpha Views XR QR'
+          Copy-Item build/Release/XR_APILAYER_GMO_alpha_views_xr.dll $l -Force
+          Copy-Item build/Release/QRTracker.exe, apk/EquipmentQRTracker.apk 'kit/QR extras' -Force
+          Copy-Item qr/cutout-maker/cutout-maker.html kit -Force
       - uses: actions/upload-artifact@v4
         with: { name: Equipment-QR-Kit, path: kit }

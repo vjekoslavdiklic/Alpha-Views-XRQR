@@ -1,0 +1,4 @@
+# Ready-made kit: keep files exactly as they are
+kit/** -text
+*.eqp binary
+*.stl binary

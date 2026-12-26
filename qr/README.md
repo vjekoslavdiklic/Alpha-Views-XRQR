@@ -3,7 +3,10 @@
 Stick a QR code on a yoke, throttle or panel, and its cutout finds it and takes its shape from the item's 3D model.
 **First test version: tested with a simulated camera and headset only, not yet on a real Quest 3 or in MSFS.**
 
-Setup and troubleshooting for users: [KIT-README.txt](KIT-README.txt).
+**Just want to run it?** Ready-made files and steps: [kit](../kit/README.md). QR setup: [KIT-README.txt](KIT-README.txt).
+
+Items can also be **placed by hand** without a code: `placed_<1-8>.eqp`, same format plus the starting place (three floats). Their
+places are kept per game in `placed_<game>.cfg`.
 
 ## How it fits together
 

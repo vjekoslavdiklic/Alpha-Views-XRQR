@@ -17,5 +17,9 @@ run() { # name, yaw pitch x y z, then where it moves to (x)
     kill $J $P 2>/dev/null || true; wait $J $P 2>/dev/null || true; grep placed "$D/data/log.txt" || true
     python3 "$R/qr/tests/cmp.py" "$D" $2 $3 ${7:-$4} $5 $6 && echo "$1: PASS" || { echo "$1: FAIL"; exit 1; }
 }
+# Hand-placed models
+mkdir "$T/place"; cp "$R/qr/tests/placed_1.eqp" "$T/place/"
+g++ -std=c++17 -O2 -w -DLAYER_VERSION='"test"' $(for d in "$B"/_deps/openxr-src/include "$B"/deps/Vulkan-Headers-*/include "$B"/deps/openvr-*/headers "$B"/deps/DirectXMath-*/Inc "$B"/deps/stb "$B"/gestures "$R"/linux "$R"/spirv; do echo "-I$d"; done) "$R/qr/tests/place_test.cpp" -ldl -lpthread -o "$T/place_test"
+"$T/place_test" "$T/place"
 run still 0.25 -0.3 -0.12 -0.10 -0.62
 run moved_then_hidden -0.5 -0.5 0.10 -0.05 -0.55 -0.14

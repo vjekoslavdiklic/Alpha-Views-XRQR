@@ -2,9 +2,12 @@
 // QRTracker.exe receives QR code positions from the Quest app and keeps them in qr_live.bin. Each equipment_<id>.eqp
 // holds a 3D model placed relative to its QR code. Every frame: QR in the head's frame + the head's pose = QR in the
 // game's world; the model's outline, as seen from the head, becomes a free-shape window that follows it.
+// Without a QR code: placed_<1-8>.eqp holds a model you put in place by hand, once, with the normal edit mode. It stays level and
+// is remembered; its outline follows your head in the same way.
 // Included by layer.cpp, after Window and its helpers. Called with g_mutex held.
 
-static const int kQrMax = 8;
+static const int kQrMax = 8;  // QR codes
+static const int kQrAll = 16; // and after them the hand-placed ones
 #pragma pack(push, 4)
 struct QrLiveTag {
     int32_t id;      // 1..8, 0 = empty
@@ -39,8 +42,12 @@ struct QrItem {
     double candTime = 0, lastSeen = -1, nextOutline = 0;
     bool haveWin = false;
     Window win;
+    // Hand-placed ones
+    XMFLOAT3 start{ 0, -0.35f, -0.55f }; // where it first appears, from the head
+    bool toFront = false, unsaved = false;
 };
-static QrItem g_qr[kQrMax];
+static QrItem g_qr[kQrAll];
+static bool g_qrPlacesRead = false;
 struct QrHead { double t; XMFLOAT3 p; XMFLOAT4 q; };
 static std::vector<QrHead> g_qrHead; // the last second of head poses
 static XrSpace g_qrSpace = XR_NULL_HANDLE;
@@ -75,12 +82,51 @@ static bool QrLoad(const std::string& path, int id, QrItem& it) {
         ok = fread(it.v.data(), sizeof(XMFLOAT3), it.v.size(), f) == it.v.size();
         for (auto& p : it.v) ok = ok && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
     }
+    XMFLOAT3 st;
+    if (ok && id > kQrMax && fread(&st, sizeof st, 1, f) == 1 && std::isfinite(st.x) && std::isfinite(st.y) && std::isfinite(st.z))
+        it.start = { std::clamp(st.x, -1.5f, 1.5f), std::clamp(st.y, -1.5f, 1.5f), std::clamp(st.z, -2.0f, -0.2f) };
     fclose(f);
     if (!ok) return false;
     it.size = size;
     it.margin = std::clamp(margin, 0.0f, 0.3f);
     it.maxPts = std::clamp((int)pts, 6, kMaxShapePts);
     return true;
+}
+// Hand-placed models' places, per game: placed_<game>.cfg, one line each: number, position, rotation.
+static std::string QrPlacesPath() {
+    std::string p = ConfigPath();
+    size_t k = p.rfind("windows_");
+    return k == std::string::npos ? p + ".placed" : p.replace(k, 8, "placed_");
+}
+static void QrReadPlaces() {
+    FILE* f = fopen(QrPlacesPath().c_str(), "r");
+    if (!f) return;
+    int n;
+    XMFLOAT3 p;
+    XMFLOAT4 q;
+    while (fscanf(f, "%d %f %f %f %f %f %f %f", &n, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &q.w) == 8) {
+        float l = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+        if (n < 1 || n > kQrMax || !std::isfinite(p.x + p.y + p.z) || !(l > 0.5f && l < 2)) continue;
+        QrItem& it = g_qr[kQrMax + n - 1];
+        it.pos = p;
+        XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMLoadFloat4(&q)));
+        it.placed = true;
+    }
+    fclose(f);
+}
+static void QrSavePlaces() {
+    FILE* f = fopen(QrPlacesPath().c_str(), "w");
+    if (!f) return;
+    for (int i = kQrMax; i < kQrAll; ++i) {
+        const QrItem& it = g_qr[i];
+        if (it.placed)
+            fprintf(f, "%d %f %f %f %f %f %f %f\n", i - kQrMax + 1, it.pos.x, it.pos.y, it.pos.z, it.rot.x, it.rot.y, it.rot.z, it.rot.w);
+    }
+    fclose(f);
+}
+// Ctrl+Alt+H: every hand-placed model comes back in front of you.
+static void QrToFront() {
+    for (int i = kQrMax; i < kQrAll; ++i) g_qr[i].toFront = g_qr[i].loaded;
 }
 static void QrScanFiles() {
     FILE* f = fopen((g_dir + PATH_SEP "qr_settings.cfg").c_str(), "r");
@@ -90,8 +136,11 @@ static void QrScanFiles() {
             for (int i = 0; i < 3; ++i) g_qrOff[i] = std::isfinite(o[i]) ? std::clamp(o[i], -20.0f, 20.0f) / 100.0f : 0;
         fclose(f);
     }
-    for (int i = 0; i < kQrMax; ++i) {
-        std::string p = g_dir + PATH_SEP "equipment_" + std::to_string(i + 1) + ".eqp";
+    for (int i = 0; i < kQrAll; ++i) {
+        const bool byHand = i >= kQrMax;
+        const char* what = byHand ? "Hand-placed" : "QR";
+        const int no = byHand ? i - kQrMax + 1 : i + 1;
+        std::string p = g_dir + (byHand ? PATH_SEP "placed_" : PATH_SEP "equipment_") + std::to_string(no) + ".eqp";
         long long s = QrStamp(p);
         if (s == g_qr[i].stamp) continue;
         g_qr[i].stamp = s;
@@ -99,9 +148,9 @@ static void QrScanFiles() {
         g_qr[i].loaded = s != -1 && QrLoad(p, i + 1, g_qr[i]);
         g_qr[i].nextOutline = 0;
         if (g_qr[i].loaded)
-            Log("QR %d: model loaded, %d triangles, code %.0f mm.\n", i + 1, (int)g_qr[i].v.size() / 3, g_qr[i].size * 1000);
-        else if (s != -1) Log("QR %d: %s could not be read.\n", i + 1, p.c_str());
-        else if (was) Log("QR %d: model removed.\n", i + 1);
+            Log("%s %d: model loaded, %d triangles.\n", what, no, (int)g_qr[i].v.size() / 3);
+        else if (s != -1) Log("%s %d: %s could not be read.\n", what, no, p.c_str());
+        else if (was) Log("%s %d: model removed.\n", what, no);
     }
 }
 
@@ -340,6 +389,64 @@ static void QrSightings(double now) {
     }
 }
 
+// Is a hand holding this window (or all of them)?
+static bool QrHeld(int at) {
+    for (auto& h : g_hand)
+        if (h.mode == GRAB_ALL || (h.mode != GRAB_NONE && at >= 0 && h.win == at)) return true;
+    return false;
+}
+// Hand-placed models: take over what the edit mode did to their windows, and put new ones in front of the head.
+static void QrByHand(XMVECTOR head, XMVECTOR headRot) {
+    if (!g_qrPlacesRead) {
+        g_qrPlacesRead = true;
+        QrReadPlaces();
+    }
+    bool held = false, save = false;
+    for (int i = kQrMax; i < kQrAll; ++i) {
+        QrItem& it = g_qr[i];
+        if (!it.loaded) continue;
+        if (!it.placed || it.toFront) {
+            XMVECTOR f = XMVector3Rotate(XMVectorSet(0, 0, -1, 0), headRot);
+            float yaw = atan2f(-XMVectorGetX(f), -XMVectorGetZ(f));
+            XMVECTOR q = XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), yaw);
+            XMStoreFloat3(&it.pos, head + XMVector3Rotate(XMLoadFloat3(&it.start), q));
+            XMStoreFloat4(&it.rot, q);
+            it.placed = it.unsaved = true;
+            it.toFront = it.haveWin = false;
+            it.nextOutline = 0;
+            Log("Hand-placed %d: put in front of you. Ctrl+Alt+E, then drag it onto the real one.\n", i - kQrMax + 1);
+            for (auto& h : g_hand)
+                if (h.mode == GRAB_ALL || (h.win >= 0 && h.win < (int)g_windows.size() && g_windows[h.win].qr == i + 1)) h.mode = GRAB_NONE, h.win = -1;
+            continue;
+        }
+        if (!it.haveWin) continue;
+        for (int k = 0; k < (int)g_windows.size(); ++k) {
+            Window& w = g_windows[k];
+            if (w.qr != i + 1) continue;
+            held = held || QrHeld(k);
+            it.win.see = w.see;
+            XMVECTOR p0 = XMLoadFloat3(&it.win.pos), p1 = XMLoadFloat3(&w.pos), q0 = XMLoadFloat4(&it.win.rot), q1 = XMLoadFloat4(&w.rot);
+            float dp = XMVectorGetX(XMVector3Length(p1 - p0)), dq = fabsf(XMVectorGetX(XMQuaternionDot(q0, q1)));
+            if (dp < 1e-5f && dq > 0.9999999f) break;
+            // Only turning about the vertical counts, so it stays level.
+            XMVECTOR d = XMQuaternionMultiply(XMQuaternionInverse(q0), q1);
+            XMVECTOR y = XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), 2 * atan2f(XMVectorGetY(d), XMVectorGetW(d)));
+            XMStoreFloat3(&it.pos, p1 + XMVector3Rotate(XMLoadFloat3(&it.pos) - p0, y));
+            XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&it.rot), y)));
+            it.win.pos = w.pos;
+            it.win.rot = w.rot;
+            it.unsaved = true;
+            it.nextOutline = 0;
+            break;
+        }
+        save = save || it.unsaved;
+    }
+    if (save && !held) {
+        QrSavePlaces();
+        for (auto& it : g_qr) it.unsaved = false;
+    }
+}
+
 static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
     const double now = Now();
     if (now >= g_qrNextScan) {
@@ -351,7 +458,7 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
     if (space != g_qrSpace) { // a new world: old places mean nothing there
         g_qrSpace = space;
         g_qrHead.clear();
-        for (auto& it : g_qr) it.placed = it.haveCand = it.haveWin = false;
+        for (int i = 0; i < kQrMax; ++i) g_qr[i].placed = g_qr[i].haveCand = g_qr[i].haveWin = false;
     }
     if (any) {
         QrHead h{ now, {}, {} };
@@ -360,17 +467,29 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
         g_qrHead.push_back(h);
         while (!g_qrHead.empty() && now - g_qrHead.front().t > 1.0) g_qrHead.erase(g_qrHead.begin());
         QrSightings(now);
+        if (!g_calibrating) QrByHand(head, headRot);
         // One outline per frame at most, each about 12 times a second.
         QrItem* due = nullptr;
-        for (auto& it : g_qr)
-            if (it.loaded && it.placed && now >= it.nextOutline && (!due || it.nextOutline < due->nextOutline)) due = &it;
+        for (int i = 0; i < kQrAll; ++i) {
+            QrItem& it = g_qr[i];
+            if (!it.loaded || !it.placed || now < it.nextOutline || (due && it.nextOutline >= due->nextOutline)) continue;
+            int at = -1;
+            for (int k = 0; i >= kQrMax && k < (int)g_windows.size(); ++k)
+                if (g_windows[k].qr == i + 1) at = k;
+            if (at < 0 || !QrHeld(at)) due = &it; // its shape waits while a hand holds it
+        }
         if (due) {
+            const float see = due->win.see;
             due->haveWin = QrOutline(*due, head, due->win);
+            if (due >= g_qr + kQrMax) {
+                due->win.see = see;
+                due->win.lock = LOCK_TILT | LOCK_ROLL | LOCK_SIZE | LOCK_DEPTH | LOCK_SHAPE; // slide and turn, always level
+            }
             due->nextOutline = now + 0.08;
         }
     }
     if (g_calibrating) return; // depth calibration hides every other window
-    for (int i = 0; i < kQrMax; ++i) {
+    for (int i = 0; i < kQrAll; ++i) {
         QrItem& it = g_qr[i];
         const bool show = it.loaded && it.placed && it.haveWin;
         int at = -1;

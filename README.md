@@ -1,7 +1,7 @@
 # Alpha Views XR
 
-> **This is a modified version** of [GmoLargey's Alpha Views XR](https://github.com/GmoLargey/Alpha-Views-XR). It adds cutouts that find
-> your equipment by QR code and take their shape from your 3D models. See [qr/README.md](qr/README.md). Please don't report its problems to GmoLargey.
+> **This is a modified version** of [GmoLargey's Alpha Views XR](https://github.com/GmoLargey/Alpha-Views-XR). It adds cutouts shaped
+> by your 3D models, placed by hand once or found by QR code. **[Run it](kit/README.md)** or [read how it works](qr/README.md). Please don't report its problems to GmoLargey.
 
 **See your real hands, steering wheel and flight controls inside PC VR games.**
 

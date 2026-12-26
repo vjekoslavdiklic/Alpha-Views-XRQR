@@ -35,10 +35,11 @@ summary{cursor:pointer;font-weight:600;min-height:32px}#sheet{display:none}
 <div>
 <section><h2>1. Add your 3D models</h2>
 <div class="row"><label class="file main">Add STL or OBJ<input type="file" id="stl" accept=".stl,.obj" multiple></label></div>
+<div class="row" style="margin-top:10px;flex-wrap:nowrap;align-items:end"><label class="f">Desk area, cm wide<input id="aw" type="number" min="5" max="200" value="25"></label><label class="f">and deep<input id="ad" type="number" min="5" max="200" value="20"></label><button id="area" style="flex:none">Add area</button></div>
 <div class="row tabs" id="tabs" style="margin-top:10px"></div>
 <div id="edit"></div></section>
-<section><h2>2. Track it with a QR code</h2><div id="qr"></div>
-<div class="row"><button id="print">Print codes</button><button class="main" id="saveq">Save tracked model</button></div>
+<section><h2>2. Choose how it is placed</h2><div id="qr"></div>
+<div class="row"><button id="print">Print codes</button><button class="main" id="saveq">Save model file</button></div>
 <p class="note" id="qmsg" role="status" style="margin:10px 0 0"></p></section>
 <section><details><summary>Or make a fixed preset, without QR codes</summary>
 <p class="note" style="margin-top:10px">In the headset, make one rough window over each item. Then load <code>windows_…cfg</code> from <code>%LOCALAPPDATA%\AlphaViewsXR</code> to copy their places.</p>
@@ -182,8 +183,9 @@ function writeCfg(){
 // ---------- QR codes ----------
 const PAT=["1fda7f 105141 175e5d 174f5d 17405d 105f41 1fd57f 1000 753e7 100fa2 c6c18 112cf9 16791f 1cc6 1fcfa5 1041c5 175364 175da0 175714 1048b5 1fc194", "1fdb7f 104941 17465d 17555d 17445d 104041 1fd57f f00 5d989 1f9e6c 1372a9 10b237 d58ee 1b88 1fccd4 10598b 17511d 174b2a 175f25 1048bb 1fca25", "1fde7f 105441 174b5d 17565d 175a5d 105041 1fd57f c00 2423b 5386c 15463b 1e293e 1ae0ae 14da 1fc11d 1043cb 174fcf 1755e7 174565 104129 1fc9ec", "1fdb7f 105941 17545d 174b5d 17415d 105b41 1fd57f 1800 75de7 c2b22 1eded8 1b13f9 14699f 1206 1fca65 104f45 175320 175d64 175254 104875 1fc114", "1fc87f 104841 175f5d 17545d 17495d 104741 1fd57f 700 3600c 119153 155c91 129481 e6704 1125 1fd177 104974 175b29 175fd8 174ecf 104d96 1fc406", "1fd57f 104341 175f5d 174d5d 17535d 104d41 1fd57f 1b00 c255 6a313 9cc18 a2fd9 125a84 1526 1fcae5 1052b4 174768 174cc4 174a8f 104ed5 1fc754", "1fda7f 104141 174c5d 17515d 17455d 104441 1fd57f 700 5d789 3baec 1c069 1a8d37 f486e 1548 1fc914 10570b 175159 174bee 175a65 10487b 1fcaa5", "1fd17f 104841 17495d 17545d 17495d 104641 1fd57f b00 5d589 10bec bf9a9 317b7 d696e 1408 1fcbd4 105443 175855 174caa 175725 104ebb 1fc6e5"].map(p=>p.split(' ').map(h=>parseInt(h,16)));
 const back=(it,v)=>[[1,0,0],[0,1,0],[0,0,1]].map(e=>dot(it.turn(e),v)); // room direction -> model direction
+function own(it){return{p:[0,0,0],r:back(it,[1,0,0]),u:back(it,[0,1,0]),n:back(it,[0,0,1])}} // placed by hand: room directions, from the model's middle
 function stick(it){ // the code on the model: middle (model units), and its right, up, out directions
-  const st=it.s.st;if(!st)return null;const n=norm(st.n),a=it.s.spin*D;let u=norm(sub(st.u,mul(n,dot(st.u,n)))),r=cross(u,n);
+  const st=it.s.st;if(!st||it.s.code>8)return null;const n=norm(st.n),a=it.s.spin*D;let u=norm(sub(st.u,mul(n,dot(st.u,n)))),r=cross(u,n);
   return{p:st.p,n,r:add(mul(r,Math.cos(a)),mul(u,Math.sin(a))),u:add(mul(u,Math.cos(a)),mul(r,-Math.sin(a)))};
 }
 function pickSticker(it,x,y){ // where the line of sight through a picture point meets the model
@@ -195,38 +197,40 @@ function pickSticker(it,x,y){ // where the line of sight through a picture point
   it.s.st={p:mul(p,1/UNIT[it.s.unit]),n:back(it,n),u:back(it,up)};return true;
 }
 function eqp(it){ // the model relative to its code, simplified
-  const c=stick(it),k=UNIT[it.s.unit],t=it.tri;let cell=Math.max(...it.size)/220,out;
+  const hand=it.s.code>8,c=hand?own(it):stick(it),k=UNIT[it.s.unit],t=it.tri;let cell=Math.max(...it.size)/220,out;
   for(;;cell*=1.35){
     const ids=new Map(),P=[],seen=new Set();out=[];
     const id=i=>{const q=[0,1,2].map(a=>Math.floor(t[i+a]/cell)),h=(q[0]+4096)*67108864+(q[1]+4096)*8192+q[2]+4096;let j=ids.get(h);if(j===undefined){j=P.length;ids.set(h,j);P.push([0,0,0,0])}const o=P[j];o[0]+=t[i];o[1]+=t[i+1];o[2]+=t[i+2];o[3]++;return j};
     for(let i=0;i<t.length;i+=9){const a=id(i),b=id(i+3),g=id(i+6);if(a===b||b===g||a===g)continue;const key=[a,b,g].sort((x,y)=>x-y).join();if(!seen.has(key)){seen.add(key);out.push(a,b,g)}}
     if(out.length/3<=6000){out=out.map(j=>{const o=P[j],v=sub([o[0]/o[3],o[1]/o[3],o[2]/o[3]],c.p);return[dot(v,c.r)*k,dot(v,c.u)*k,dot(v,c.n)*k]});break}
   }
-  const n=out.length/3,b=new ArrayBuffer(28+n*36),d=new DataView(b);[...'AVXREQ1'].forEach((q,i)=>d.setUint8(i,q.charCodeAt(0)));
+  const n=out.length/3,b=new ArrayBuffer(28+n*36+(hand?12:0)),d=new DataView(b);[...'AVXREQ1'].forEach((q,i)=>d.setUint8(i,q.charCodeAt(0)));
   d.setInt32(8,it.s.code,true);d.setFloat32(12,it.s.csize/1000,true);d.setFloat32(16,it.s.margin/1000,true);d.setInt32(20,24,true);d.setInt32(24,n,true);
-  out.flat().forEach((v,i)=>d.setFloat32(28+4*i,v,true));return b;
+  out.flat().forEach((v,i)=>d.setFloat32(28+4*i,v,true));if(hand)centre(it.s).forEach((v,i)=>d.setFloat32(28+n*36+4*i,v,true));return b;
 }
 function down(name,data){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 let sticking=false;const qsay=t=>{$('qmsg').textContent=t};
 function qpanel(){
   const it=items[sel],Q=$('qr');$('saveq').disabled=!it;if(!it){Q.innerHTML='';return}const s=it.s;
-  Q.innerHTML=`<div class="grid"><label class="f">Code number<select id="code"><option value="0">None</option>${[1,2,3,4,5,6,7,8].map(i=>`<option${i===s.code?' selected':''}>${i}</option>`).join('')}</select></label>
+  Q.innerHTML=`<div class="grid"><label class="f">Place it with<select id="code"><option value="0">Choose</option>${[...Array(16).keys()].map(k=>`<option value="${k+1}"${k+1===s.code?' selected':''}>${k<8?'QR code '+(k+1):'By hand '+(k-7)}</option>`).join('')}</select></label>
   <label class="f">Code size, mm<input id="csize" type="number" min="30" max="300" value="${+s.csize}"></label><label class="f">Code turned, °<input id="spin" type="number" step="5" value="${+s.spin}"></label></div>
   <button id="stk" aria-pressed="${sticking}" style="margin-bottom:10px">${sticking?'Now click the model where the code is':s.st?'Move the code':'Place the code on the model'}</button>`;
-  $('code').onchange=e=>{s.code=+e.target.value;update(it)};$('csize').oninput=e=>{s.csize=Math.min(300,Math.max(20,+e.target.value||80));update(it)};$('spin').oninput=e=>{s.spin=+e.target.value||0;update(it)};
+  $('code').onchange=e=>{s.code=+e.target.value;sticking=false;update(it);qpanel()};if(s.code>8){Q.querySelectorAll('label.f:not(:first-child),#stk').forEach(e=>e.remove());const n=document.createElement('p');n.className='note';n.textContent='You drag it onto the real one once in VR, and it stays there. Turn the model above so it stands the way it does on your desk.';Q.append(n);return}
+  $('csize').oninput=e=>{s.csize=Math.min(300,Math.max(20,+e.target.value||80));update(it)};$('spin').oninput=e=>{s.spin=+e.target.value||0;update(it)};
   $('stk').onclick=()=>{sticking=!sticking;qpanel()};
 }
 $('print').onclick=()=>{
-  const used=items.filter(i=>i.s.code&&!example),list=used.length?used.map(i=>[i.s.code,i.s.csize,i.name]):[1,2,3,4,5,6,7,8].map(i=>[i,80,'']);
+  const used=items.filter(i=>i.s.code&&i.s.code<9&&!example),list=used.length?used.map(i=>[i.s.code,i.s.csize,i.name]):[1,2,3,4,5,6,7,8].map(i=>[i,80,'']);
   $('sheet').replaceChildren(...list.map(([id,mm,name])=>{const m=mm/21,d=document.createElement('div');d.className='code';
     let p='';PAT[id-1].forEach((row,y)=>{for(let x=0;x<21;x++)if(row>>(20-x)&1)p+=`M${x} ${y}h1v1h-1z`});
     d.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${m*29}mm" height="${m*29}mm" viewBox="-4 -4 29 29" shape-rendering="crispEdges" style="display:block"><path d="${p}"/></svg><p></p>`;
     d.lastChild.textContent=`Code ${id}, black part ${mm}  mm wide. Keep this text at the bottom. ${name}`;return d}));window.print()};
 $('saveq').onclick=()=>{const it=items[sel];if(!it)return;
   if(example)return qsay('Add your own model first. The two shown are only examples.');
-  if(!it.s.code)return qsay('Choose a code number first.');if(!it.s.st)return qsay('Place the code on the model first.');
-  const twin=items.find(o=>o!==it&&o.s.code===it.s.code);if(twin)return qsay(`${twin.name} already uses code ${it.s.code}. Give each model its own code.`);
-  down(`equipment_${it.s.code}.eqp`,eqp(it));qsay(`Saved equipment_${it.s.code}.eqp in your Downloads folder. Move it into %LOCALAPPDATA%\\AlphaViewsXR.`)};
+  const hand=it.s.code>8,no=hand?it.s.code-8:it.s.code;
+  if(!it.s.code)return qsay('Choose a QR code or "By hand" first.');if(!hand&&!it.s.st)return qsay('Place the code on the model first.');
+  const twin=items.find(o=>o!==it&&o.s.code===it.s.code);if(twin)return qsay(`${twin.name} already uses that one. Give each model its own number.`);
+  const name=`${hand?'placed':'equipment'}_${no}.eqp`;down(name,eqp(it));qsay(`Saved ${name} in your Downloads folder. Move it into %LOCALAPPDATA%\\AlphaViewsXR.`)};
 // ---------- drawing ----------
 const F=520; let last=null;
 function cam(){const y=look.yaw*D,p=look.pitch*D,f=[-Math.sin(y)*Math.cos(p),Math.sin(p),-Math.cos(y)*Math.cos(p)],r=norm(cross(f,[0,1,0]));return{f,r,u:cross(r,f)}}
@@ -287,6 +291,8 @@ $('stl').onchange=async e=>{const fs=[...e.target.files];e.target.value='';const
   for(const f of fs)try{const tri=/\.obj$/i.test(f.name)?parseOBJ(await f.text()):parseSTL(await f.arrayBuffer());if(!tri.length)throw Error('no surfaces found');
     if(example){items=[];example=false}const it=makeItem(f.name,tri);place(it);items.push(it);sel=items.length-1}catch(x){bad.push(f.name+': '+x.message)}
   panel();redraw();say(bad.length?'Could not add '+bad.join('; ')+'.':'')};
+$('area').onclick=()=>{const w=Math.min(200,Math.max(5,+$('aw').value||25))*10,d=Math.min(200,Math.max(5,+$('ad').value||20))*10,o=[];box(o,0,0,0,w,d,3);
+  if(example){items=[];example=false}let n=1;while(items.some(i=>i.name==='Desk area '+n))n++;const it=makeItem('Desk area '+n,new Float32Array(o),{unit:'mm',margin:0,below:50,forward:45});it.s.unit='mm';place(it);items.push(it);sel=items.length-1;panel();redraw()};
 $('cfg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{wins=readCfg(await f.text());base=f.name.replace(/( \(\d+\))?\.cfg$/i,'').replace(/_preset\d$/,'');
   $('cfgname').textContent=`${f.name}: ${wins.length} window${wins.length===1?'':'s'} loaded.`+(wins.length&&wins.every(w=>w.pos[1]>.3)?' These sit above eye level, so the height reference looks different. Line things up with "Hold to move all windows" afterwards.':'');panel();redraw()}catch(x){$('cfgname').textContent='Could not read '+f.name+': '+x.message+'.'}};
 $('save').onclick=()=>{

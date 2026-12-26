@@ -1,0 +1,59 @@
+# Run it (Windows, no building needed)
+
+Cutouts from your 3D models **without QR codes**: you drag each one onto the real item once, in VR.
+Checked in simulation only so far, not on a real headset.
+
+You need MSFS in VR through Virtual Desktop (VDXR), with its colour passthrough set up.
+
+## Get it
+
+```
+git clone -b qr-tracking https://github.com/vjekoslavdiklic/Alpha-Views-XRQR.git C:\VR\Alpha-Views-XRQR
+```
+
+Later, to update: close MSFS, then
+
+```
+cd C:\VR\Alpha-Views-XRQR
+git pull
+```
+
+## Install once
+
+1. Uninstall the normal Alpha Views XR in Settings > Apps, if it is there. Its windows are kept.
+2. Run `kit\Alpha Views XR QR\Install.bat` and allow it. Don't move or delete the folder afterwards.
+
+## Make a model file
+
+1. Open `kit\cutout-maker.html` in Chrome or Edge and add your STL.
+2. Check **Real size**. Turn the model so it stands the way it does on your desk.
+3. Under **Place it with**, choose **By hand 1**. Press **Save model file**.
+4. Run `kit\Open models folder.bat` and move `placed_1.eqp` from Downloads into it.
+
+For a mouse, also use **Add area** (25 x 20 cm is a good start), set it to **By hand 2** and save it too: a mouse moves, its cutout doesn't.
+
+## In VR
+
+1. Start MSFS in VR. The cutouts appear in front of you within a few seconds.
+2. If one is black or solid green, press **Ctrl+Alt+C** until it matches Virtual Desktop's key colour.
+3. Press **Ctrl+Alt+E** and drag each cutout until the real item fills it. It slides and turns but stays level.
+4. Press **Ctrl+Alt+E** again. The place is remembered.
+
+| Keys | |
+|---|---|
+| Ctrl+Alt+E | edit mode on / off |
+| Ctrl+Alt+H | hand-placed cutouts back in front of you |
+| Ctrl+Alt+C | next cutout colour |
+| Ctrl+Alt+P | all cutouts on / off |
+
+If everything is shifted after a restart: Ctrl+Alt+E, then "Hold to move all windows" on the guide panel.
+
+## If nothing appears
+
+Open `log.txt` in the models folder. It should say `1.8.1-qr2` and `Hand-placed 1: model loaded`.
+If there is no new log there, look in
+`%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
+
+To go back: run `Uninstall.bat` beside `Install.bat`, then install the normal version.
+
+Tracking with QR codes instead: see `QR extras\README-QR.txt`. In its steps, the files are the ones in this folder.

@@ -267,7 +267,7 @@ struct Window {
     // the game's wheel. Made by the guide's Calibrate depth button and never saved.
     int calib = 0;
     // Follows this QR code (1..8, qr_track.h): made every frame from a 3D model and never saved.
-    int qr = 0;
+    int qr = 0; // 9..16: a model placed by hand
 };
 // Can't be moved or turned by grabbing (position and all three angles locked).
 static bool Pinned(const Window& w) { return (w.lock & LOCK_POS) && (w.lock & LOCK_ANGLE) == LOCK_ANGLE; }
@@ -1685,6 +1685,7 @@ enum HotkeyId {
     HK_DEEP,
     HK_D,
     HK_K,
+    HK_H, // hand-placed models back in front of you (qr_track.h)
     HK_1,
     HK_2,
     HK_3,
@@ -1696,8 +1697,8 @@ enum HotkeyId {
 #ifdef _WIN32
 // HK_S1..3 are Ctrl+Alt+Shift+1..3 (save a preset); the rest are Ctrl+Alt+key.
 static const UINT kHotkeyVk[HK_COUNT] = { 'E', 'P', 'J', 'V', 'X', 'N', 'G', 'C', 'O', VK_OEM_MINUS, VK_OEM_PLUS, VK_OEM_4, VK_OEM_6, 'D',
-    'K', '1', '2', '3', '1', '2', '3' };
-static const char* kHotkeyName[HK_COUNT] = { "E", "P", "J", "V", "X", "N", "G", "C", "O", "-", "=", "[", "]", "D", "K", "1", "2", "3",
+    'K', 'H', '1', '2', '3', '1', '2', '3' };
+static const char* kHotkeyName[HK_COUNT] = { "E", "P", "J", "V", "X", "N", "G", "C", "O", "-", "=", "[", "]", "D", "K", "H", "1", "2", "3",
     "Shift+1", "Shift+2", "Shift+3" };
 static std::atomic<uint32_t> g_hotkeyHits{ 0 }; // one bit per HotkeyId, set when pressed
 static std::atomic<int> g_hotkeyFailed{ -1 }; // bits that couldn't be registered; -1 = not known yet
@@ -1789,7 +1790,9 @@ static void CycleKeyMode(const char* why) {
         why, g_runtimeName.c_str());
     SaveKeyMode();
 }
+static void QrToFront(); // qr_track.h
 static void HandleKeys() {
+    if (Pressed(HK_H)) QrToFront();
     bool kE = Pressed(HK_E), kP = Pressed(HK_P), kJ = Pressed(HK_J), kV = Pressed(HK_V), kX = Pressed(HK_X), kN = Pressed(HK_N),
          kG = Pressed(HK_G);
     bool kC = Pressed(HK_C), kO = Pressed(HK_O);
