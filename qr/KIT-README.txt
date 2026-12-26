@@ -50,7 +50,7 @@ IF IT DOESN'T WORK
 
 LICENCES
  Alpha Views XR is by GmoLargey, https://github.com/GmoLargey/Alpha-Views-XR, GPL-3.0. This is a
- modified version (1.8.1-qr4, 26 December 2026), not an official release. Please don't report its
+ modified version (1.8.1-qr5, 26 December 2026), not an official release. Please don't report its
  problems to GmoLargey. The Quest app and QRTracker are also GPL-3.0.
  Source and list of changes: https://github.com/vjekoslavdiklic/Alpha-Views-XRQR
  No warranty: keep your play area clear.

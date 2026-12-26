@@ -78,7 +78,7 @@ QR codes can be tested here too. Places are kept separately for each program, so
 
 ## If nothing appears
 
-Open `log.txt` in the models folder. It should say `1.8.1-qr4` and `Hand-placed 1: model loaded`.
+Open `log.txt` in the models folder. It should say `1.8.1-qr5` and `Hand-placed 1: model loaded`.
 If there is no new log there, look in
 `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
 
