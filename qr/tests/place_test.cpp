@@ -13,6 +13,9 @@ int main(int, char** v) {
     QrItem& it = g_qr[8];
     Check(it.loaded && it.placed && Find(), "appears in front of the head");
     Check(Dist(it.pos, { it.start.x, 1.2f + it.start.y, it.start.z }) < 1e-4f, "at the place set in the cutout maker");
+    head = XMVectorSet(0, 2.6f, 0, 0); run(1500); // the headset starts tracking: the floor was not where it seemed
+    Check(Dist(it.pos, { it.start.x, 2.6f + it.start.y, it.start.z }) < 1e-3f, "comes along when tracking starts late");
+    head = XMVectorSet(0, 1.2f, 0, 0); QrToFront(); run(200);
     XMFLOAT3 p0 = it.pos;
     head = XMVectorSet(0.25f, 1.3f, 0.1f, 0); XMFLOAT4 r0 = Find()->rot; run(300);
     Check(Dist(p0, it.pos) < 1e-5f, "head movement doesn't move it");

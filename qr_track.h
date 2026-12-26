@@ -54,6 +54,8 @@ struct QrItem {
     // Hand-placed ones
     XMFLOAT3 start{ 0, -0.35f, -0.55f }; // where it first appears, from the head
     bool toFront = false, unsaved = false;
+    bool settled = false;    // moved by hand or found: until then it stays near the head
+    double farSince = -1;
 };
 static QrItem g_qr[kQrAll];
 static bool g_qrPlacesRead = false;
@@ -119,7 +121,7 @@ static void QrReadPlaces() {
         QrItem& it = g_qr[kQrMax + n - 1];
         it.pos = p;
         XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMLoadFloat4(&q)));
-        it.placed = true;
+        it.placed = it.settled = true;
     }
     fclose(f);
 }
@@ -128,7 +130,7 @@ static void QrSavePlaces() {
     if (!f) return;
     for (int i = kQrMax; i < kQrAll; ++i) {
         const QrItem& it = g_qr[i];
-        if (it.placed)
+        if (it.placed && it.settled)
             fprintf(f, "%d %f %f %f %f %f %f %f\n", i - kQrMax + 1, it.pos.x, it.pos.y, it.pos.z, it.rot.x, it.rot.y, it.rot.z, it.rot.w);
     }
     fclose(f);
@@ -410,7 +412,7 @@ static void QrSightings(double now) {
                 XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMQuaternionSlerp(XMLoadFloat4(&it.rot), q, s)));
                 it.haveCand = false;
                 it.agree = 0;
-                if (shape) it.unsaved = true, it.nextOutline = std::min(it.nextOutline, now);
+                if (shape) it.unsaved = it.settled = true, it.nextOutline = std::min(it.nextOutline, now);
                 continue;
             }
         }
@@ -432,7 +434,7 @@ static void QrSightings(double now) {
         it.placed = true;
         it.good = 1;
         it.nextOutline = 0;
-        if (shape) it.haveWin = false, it.unsaved = true; // the window moves there with its next outline
+        if (shape) it.haveWin = false, it.unsaved = it.settled = true; // the window moves there with its next outline
     }
 }
 
@@ -458,12 +460,27 @@ static void QrByHand(XMVECTOR head, XMVECTOR headRot) {
             XMVECTOR q = XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), yaw);
             XMStoreFloat3(&it.pos, head + XMVector3Rotate(XMLoadFloat3(&it.start), q));
             XMStoreFloat4(&it.rot, q);
-            it.placed = it.unsaved = true;
+            it.placed = true;
+            it.settled = it.unsaved = false;
             it.toFront = it.haveWin = false;
+            it.farSince = -1;
             it.nextOutline = 0;
             Log("Hand-placed %d: put in front of you. Ctrl+Alt+E, then drag it onto the real one.\n", i - kQrMax + 1);
             for (auto& h : g_hand)
                 if (h.mode == GRAB_ALL || (h.win >= 0 && h.win < (int)g_windows.size() && g_windows[h.win].qr == i + 1)) h.mode = GRAB_NONE, h.win = -1;
+            continue;
+        }
+        // Put out before the headset was tracking, it can end up on the floor. Not settled yet: bring it back when it's out of reach.
+        // Remembered from an earlier time: only when it's nowhere near a seated person, and only at the start.
+        const float away = XMVectorGetX(XMVector3Length(XMLoadFloat3(&it.pos) - head));
+        const float below = XMVectorGetY(head) - it.pos.y;
+        static double since = -1;
+        if (since < 0) since = Now();
+        const bool lost = it.settled ? (Now() - since < 20 && (away > 2.5f || below > 1.1f)) : (away > 1.1f || below > 0.9f);
+        if (!lost) it.farSince = -1;
+        else if (it.farSince < 0) it.farSince = Now();
+        else if (Now() - it.farSince > 1.0) {
+            it.toFront = true;
             continue;
         }
         if (!it.haveWin) continue;
@@ -482,7 +499,7 @@ static void QrByHand(XMVECTOR head, XMVECTOR headRot) {
             XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&it.rot), y)));
             it.win.pos = w.pos;
             it.win.rot = w.rot;
-            it.unsaved = true;
+            it.unsaved = it.settled = true;
             it.good = 0; // moved by hand
             it.nextOutline = 0;
             break;

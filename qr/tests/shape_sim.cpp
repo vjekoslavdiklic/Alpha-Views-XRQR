@@ -24,9 +24,12 @@ static void Render(const Scene& s, const Cam& c, const M3& W, V3 plane, std::vec
     Grey a; a.w = h.w; a.h = h.h; a.v = im; int nb = (int)blur; for (int i = 0; i < nb; ++i) a = Blur(a); a = Half(a); out.resize(c.w*c.h); std::normal_distribution<float> N(0, noise); for (int i = 0; i < c.w*c.h; ++i) out[i] = (uint8_t)std::max(0.f, std::min(255.f, a.v[i]+N(rng)));
 }
 #ifndef SHAPE_NO_MAIN
+static std::vector<V3> FromFile(const char* p) { std::vector<V3> v; FILE* f = fopen(p, "rb"); char h[28]; if (!f || fread(h, 1, 28, f) != 28) return v; int n; memcpy(&n, h + 24, 4); v.resize(size_t(n) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); fclose(f); return v; }
+// shape_sim [pictures] [folder for sample pictures] [model.eqp]
 int main(int ac, char** av) {
     int n = ac > 1 ? atoi(av[1]) : 40; Cam c{ 640, 480, 435, 320, 240 }; const char* nm[2] = { "mouse", "joystick" }; const char* dn[3] = { "plain desk", "wood grain", "checked cloth" };
-    for (int ob = 0; ob < 2; ++ob) { Mesh me = MakeMesh(ob ? Joy() : Mouse()); float half = ob ? .1125f : .019f;
+    const bool own = ac > 3; if (own) nm[0] = "yours";
+    for (int ob = 0; ob < (own ? 1 : 2); ++ob) { Mesh me = MakeMesh(own ? FromFile(av[3]) : ob ? Joy() : Mouse()); float half = 0; for (V3 q : me.v) half = std::max(half, -q.y);
         for (int desk = 0; desk < 3; ++desk) for (int clutter = 0; clutter < 2; ++clutter) for (int present = 1; present >= 0; --present) {
             int ok = 0; std::vector<float> mm, dep, sc, sc2, bad; double ms = 0;
             for (int i = 0; i < n; ++i) {
