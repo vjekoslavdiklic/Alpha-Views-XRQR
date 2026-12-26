@@ -2,7 +2,8 @@
 // QRTracker.exe receives QR code positions from the Quest app and keeps them in qr_live.bin. Each equipment_<id>.eqp
 // holds a 3D model placed relative to its QR code. Every frame: QR in the head's frame + the head's pose = QR in the
 // game's world; the model's outline, as seen from the head, becomes a free-shape window that follows it.
-// Without a QR code: placed_<1-8>.eqp holds a model you put in place by hand, once, with the normal edit mode. It stays level and
+// Without a QR code: placed_<1-8>.eqp holds a model you put in place by hand, once, with the normal edit mode. It keeps its lean (none, unless it was found
+// leaning) and
 // is remembered; its outline follows your head in the same way.
 // Included by layer.cpp, after Window and its helpers. Called with g_mutex held.
 
@@ -390,9 +391,7 @@ static void QrSightings(double now) {
             t.dir[2] * size + t.lens[2] + g_qrOff[2], 0);
         XMVECTOR p = XMVector3Rotate(inHead, hq) + XMLoadFloat3(&h->p);
         XMVECTOR q = XMQuaternionNormalize(XMQuaternionMultiply(XMVectorSet(t.q[0], t.q[1], t.q[2], t.q[3]), hq));
-        if (shape) { // stands level: only its turn counts
-            float yaw = 2 * atan2f(XMVectorGetY(q), XMVectorGetW(q));
-            q = XMQuaternionRotationAxis(XMVectorSet(0, 1, 0, 0), yaw);
+        if (shape) { // it may lean; the tracker has already decided whether it stands level
             bool held = false;
             for (int k = 0; k < (int)g_windows.size(); ++k)
                 if (g_windows[k].qr == t.id) held = held || QrHeld(k);

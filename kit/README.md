@@ -45,8 +45,8 @@ They are used at once and not saved, unless you press Enter in QRTracker to save
 5. Look at the item from 30 to 75 cm and keep your head still for a few seconds, then look from another angle.
 
 QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none`, try more light, a plain
-desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand level, the
-right way up, in the cutout maker, and its real size must be right. Take your hand off the item while it looks.
+desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand the right way up in the cutout maker (it lays scans flat by itself), and its
+real size must be right. The item itself may be turned any way and lean up to about 20 degrees; level is found fastest. Take your hand off the item while it looks.
 
 If it settles on the wrong thing, close QRTracker and place the cutout by hand.
 
@@ -78,7 +78,7 @@ QR codes can be tested here too. Places are kept separately for each program, so
 
 ## If nothing appears
 
-Open `log.txt` in the models folder. It should say `1.8.1-qr5` and `Hand-placed 1: model loaded`.
+Open `log.txt` in the models folder. It should say `1.8.1-qr6` and `Hand-placed 1: model loaded`.
 If there is no new log there, look in
 `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
 

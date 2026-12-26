@@ -19,7 +19,8 @@ struct Cam { int w, h; float f, cx, cy; };                 // picture: x right, 
 struct Pose { V3 t{}; float yaw = 0, tx = 0, tz = 0; };    // middle in camera axes; turn about the room's up axis; small tilts, for what "up" is off by
 struct Found { bool ok = false; Pose p; float score = 0, second = 0, inliers = 0, contrast = 0, full = 1;
     // Limits from real pictures (see qr/README.md)
-    bool Sure() const { return ok && ((score >= .80f && score - second > .10f) || (full < .78f && inliers >= .70f && score - second > .075f)); } };
+    bool Sure() const { float k = hypotf(p.tx, p.tz) > .17f ? 1.f : 0.f; // tilted ones have more ways to go wrong
+        return ok && ((score >= .80f + .04f*k && score - second > .10f + .02f*k) || (full < .78f && inliers >= .70f + .04f*k && score - second > .075f + .015f*k)); } };
 struct Pt { float x, y, nx, ny; };                         // outline point and outward direction
 struct Mesh { std::vector<V3> v; float r = 0; };           // triangles, metres, middle at 0, room axes (x right, y up, z to the viewer)
 
@@ -136,35 +137,41 @@ static bool Refine(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pos
 }
 // All six numbers at once, for the best few: takes up the small error in "up" too.
 static bool Polish(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Fit& f) {
-    Pose p = f.p; std::vector<Pt> P, T; const float st[6] = { 2/c.f*p.t.z, 2/c.f*p.t.z, .02f*p.t.z, .04f, .04f, .04f };
+    Pose p = f.p; const float ax = p.tx, az = p.tz; std::vector<Pt> P, T; const float st[6] = { 2/c.f*p.t.z, 2/c.f*p.t.z, .02f*p.t.z, .04f, .04f, .04f };
     auto step = [&](Pose q, int k, float s) { float* v[6] = { &q.t.x, &q.t.y, &q.t.z, &q.yaw, &q.tx, &q.tz }; if (k == 2) { float r = 1 + s/q.t.z; q.t = q.t * r; } else *v[k] += s; return q; };
     for (int it = 0; it < 8; ++it) {
         if (!Outline(me, c, W, p, 110, P)) return false; float H[6][6] = {}, b[6] = {}, reach = it < 4 ? 5.f : 3.f; std::vector<float> off(P.size(), 0), wt(P.size(), 0), J(P.size()*6, 0);
         for (size_t i = 0; i < P.size(); ++i) { const Pt& a = P[i]; float best = 0; for (float s = -reach; s <= reach; s += .5f) { float l = g.at(a.x+a.nx*(s-1), a.y+a.ny*(s-1)), r = g.at(a.x+a.nx*(s+1), a.y+a.ny*(s+1)); if (!(l >= 0) || !(r >= 0)) continue; float q = fabsf(r-l)/(12+(r+l)/2)*(1-.4f*fabsf(s)/reach); if (q > best) { best = q; off[i] = s; } } wt[i] = best < .06f ? 0 : std::min(best, .4f)*std::max(0.f, 1-off[i]*off[i]/(reach*reach*1.2f)); }
         for (int k = 0; k < 6; ++k) { if (!Outline(me, c, W, step(p, k, st[k]), 440, T)) return false; for (size_t i = 0; i < P.size(); ++i) { if (!wt[i]) continue; const Pt& a = P[i]; float bd = 1e9f, j = 0; for (const Pt& t : T) { float ux = t.x-a.x, uy = t.y-a.y, dd = ux*ux+uy*uy; if (dd < bd && t.nx*a.nx+t.ny*a.ny > .6f) { bd = dd; j = ux*a.nx+uy*a.ny; } } J[i*6+k] = bd < 200 ? j : 0; } }
         for (size_t i = 0; i < P.size(); ++i) for (int m = 0; m < 6; ++m) { b[m] += wt[i]*J[i*6+m]*off[i]; for (int k = 0; k < 6; ++k) H[m][k] += wt[i]*J[i*6+m]*J[i*6+k]; }
-        float tr = (H[0][0]+H[1][1])/2 + 1e-6f; for (int k = 0; k < 6; ++k) H[k][k] += tr*(k < 2 ? .01f : k == 2 ? .01f : k == 3 ? .02f : .06f); b[4] -= tr*.03f*p.tx/st[4]; b[5] -= tr*.03f*p.tz/st[5];
+        float tr = (H[0][0]+H[1][1])/2 + 1e-6f; for (int k = 0; k < 6; ++k) H[k][k] += tr*(k < 2 ? .01f : k == 2 ? .01f : k == 3 ? .02f : .06f); b[4] -= tr*.03f*(p.tx-ax)/st[4]; b[5] -= tr*.03f*(p.tz-az)/st[5];
         for (int i = 0; i < 6; ++i) for (int j = i+1; j < 6; ++j) { float q = H[j][i]/H[i][i]; for (int k = i; k < 6; ++k) H[j][k] -= q*H[i][k]; b[j] -= q*b[i]; }
         float x[6]; for (int i = 5; i >= 0; --i) { x[i] = b[i]; for (int k = i+1; k < 6; ++k) x[i] -= H[i][k]*x[k]; x[i] = std::max(-2.f, std::min(2.f, x[i]/H[i][i])); }
-        for (int k = 0; k < 6; ++k) p = step(p, k, x[k]*st[k]); p.tx = std::max(-.14f, std::min(.14f, p.tx)); p.tz = std::max(-.14f, std::min(.14f, p.tz)); if (!(p.t.z > .15f && p.t.z < 2)) return false;
+        for (int k = 0; k < 6; ++k) p = step(p, k, x[k]*st[k]); p.tx = std::max(ax-.17f, std::min(ax+.17f, p.tx)); p.tz = std::max(az-.17f, std::min(az+.17f, p.tz)); if (!(p.t.z > .15f && p.t.z < 2)) return false;
     }
     Fit o; if (!Score(me, c, W, g, p, o) || o.score < f.score) return false; f = o; return true;
 }
 static float Differ(const Pose& a, const Pose& b) { return hypotf(hypotf(a.t.x/a.t.z - b.t.x/b.t.z, a.t.y/a.t.z - b.t.y/b.t.z), .5f*fabsf(logf(a.t.z/b.t.z))); }
 
+// Most things stand level: if standing level explains the picture about as well, that is what it does.
+static void PreferLevel(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Fit& f, float slack = .035f) {
+    if (hypotf(f.p.tx, f.p.tz) < .03f) return; Fit l = f; l.p.tx = l.p.tz = 0; Fit r; if (Refine(me, c, W, g, l.p, r, 5) && r.score > f.score - slack && Differ(r.p, f.p) < .05f) f = r;
+}
+
 static Mesh MakeMesh(std::vector<V3> v) { Mesh m; m.v = std::move(v); for (V3 a : m.v) m.r = std::max(m.r, sqrtf(a.x*a.x+a.y*a.y+a.z*a.z)); return m; }
 // px: grey picture, about 640 wide. W: room -> camera rotation (only "up" matters). near / far: metres to search.
-static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float near_ = .25f, float far_ = .85f, int threads = 0) {
+static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float near_ = .25f, float far_ = .85f, int threads = 0, int ring = 0) {
+    // ring 0: standing level (up to about 10 degrees off). 1 and 2: leaning about 16 and 29 degrees, in eight directions.
     Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); Grey half = Half(Blur(g)); Edges E = FindEdges(half); Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
-    struct Cand { float s; Pose p; }; std::vector<Cand> all; const int Y = 30, B = 5; int nz = int(ceilf(logf(far_/near_)/logf(1.1f)));
+    struct Cand { float s; Pose p; }; std::vector<Cand> all; const int Y = ring ? 20 : 30, B = ring ? 4 : 5, K = ring ? 8 : 1; const float zs = ring ? 1.15f : 1.1f, lean = ring == 1 ? .28f : ring == 2 ? .51f : 0; int nz = int(ceilf(logf(far_/near_)/logf(zs)));
     int nt = threads ? threads : std::max(1u, std::thread::hardware_concurrency()); std::vector<std::vector<Cand>> part(nt); std::vector<std::thread> th;
     for (int id = 0; id < nt; ++id) th.emplace_back([&, id] {
         std::vector<Pt> P; auto& mine = part[id];
-        for (int job = id; job < Y*nz*B; job += nt) {
-            int iy = job % Y, iz = job / Y % nz, ib = job / Y / nz; float z = near_*powf(1.1f, iz+.5f), v = (ib+.5f)/B*hc.h, yaw = iy*6.2831853f/Y; Pose p; p.yaw = yaw; p.t = { 0, (v-hc.cy)/hc.f*z, z }; p.t.x = 0;
+        for (int job = id; job < Y*nz*B*K; job += nt) {
+            int iy = job % Y, iz = job / Y % nz, ib = job / Y / nz % B, ik = job / Y / nz / B; float z = near_*powf(zs, iz+.5f), v = (ib+.5f)/B*hc.h, yaw = iy*6.2831853f/Y; Pose p; p.yaw = yaw; p.tx = lean*cosf(ik*6.2831853f/K); p.tz = lean*sinf(ik*6.2831853f/K); p.t = { 0, (v-hc.cy)/hc.f*z, z }; p.t.x = 0;
             if (!Outline(me, hc, W, p, 64, P)) continue; float ox = hc.cx, oy = v; int M = (int)P.size(); std::vector<int> X(M), Q(M), bn(M); int lx = 9999, hx = -9999, ly = 9999, hy = -9999;
             for (int i = 0; i < M; ++i) { X[i] = (int)floorf(P[i].x-ox); Q[i] = (int)floorf(P[i].y-oy); float a = atan2f(P[i].ny, P[i].nx); if (a < 0) a += 3.14159265f; bn[i] = int(a/3.14159265f*BINS+.5f)%BINS; lx = std::min(lx, X[i]); hx = std::max(hx, X[i]); ly = std::min(ly, Q[i]); hy = std::max(hy, Q[i]); }
-            struct L { const uint8_t* p; }; std::vector<L> T(M); int step = 2; std::vector<Cand> top;
+            struct L { const uint8_t* p; }; std::vector<L> T(M); int step = ring ? 3 : 2; std::vector<Cand> top;
             for (int y = std::max(-ly+1, ib*hc.h/B); y < std::min(hc.h-hy-1, (ib+1)*hc.h/B); y += step) { for (int i = 0; i < M; ++i) T[i].p = &E.dt[bn[i]][size_t(y+Q[i])*hc.w] + X[i];
                 for (int x = -lx+1; x < hc.w-hx-1; x += step) { int s = 0; for (int i = 0; i < M; ++i) s += T[i].p[x]; float sc = s/(4.f*M); if (sc > 4.6f) continue; if ((int)top.size() == 6 && sc >= top.back().s) continue;
                     Pose q = p; q.t = { (x-hc.cx)/hc.f*z, (y-hc.cy)/hc.f*z, z }; bool near1 = false; for (auto& t : top) if (fabsf(t.p.t.x-q.t.x) < 8*z/hc.f && fabsf(t.p.t.y-q.t.y) < 8*z/hc.f) { near1 = true; if (sc < t.s) { t.s = sc; t.p = q; } } if (!near1) top.push_back({ sc, q });
@@ -172,7 +179,7 @@ static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W
             mine.insert(mine.end(), top.begin(), top.end());
         } });
     for (auto& t : th) t.join(); for (auto& m : part) all.insert(all.end(), m.begin(), m.end()); std::sort(all.begin(), all.end(), [](const Cand& a, const Cand& b) { return a.s < b.s; });
-    std::vector<Cand> keep; for (auto& a : all) { int same = 0; for (auto& k : keep) if (Differ(a.p, k.p) < .05f) { float d = fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)); same += d < .3f ? 9 : 1; } if (same < 4) keep.push_back(a); if (keep.size() >= 110) break; }
+    std::vector<Cand> keep; for (auto& a : all) { int same = 0; for (auto& k : keep) if (Differ(a.p, k.p) < .05f) { float d = fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)) + hypotf(a.p.tx-k.p.tx, a.p.tz-k.p.tz); same += d < .3f ? 9 : 1; } if (same < (ring ? 8 : 4)) keep.push_back(a); if (keep.size() >= (ring ? 170 : 110)) break; }
     std::vector<Fit> F(keep.size()); std::vector<char> good(keep.size(), 0); th.clear();
     for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < keep.size(); i += nt) good[i] = Refine(me, c, W, g, keep[i].p, F[i]); }); for (auto& t : th) t.join();
     { std::vector<int> o; for (size_t i = 0; i < F.size(); ++i) if (good[i]) o.push_back((int)i); std::sort(o.begin(), o.end(), [&](int a, int b) { return F[a].score > F[b].score; }); if (o.size() > 12) o.resize(12); th.clear(); for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < o.size(); i += nt) Polish(me, c, W, g, F[o[i]]); }); for (auto& t : th) t.join(); }

@@ -33,7 +33,7 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 
 `pc/stl_match.h`: the model's outline, drawn for 30 turns and about 12 distances, is slid over the picture's edges (oriented chamfer
 matching), the best 110 are fitted to the edges, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
-layer), so only place and turn are searched. The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.
+layer), so place and turn are searched for something standing level, then the same for leaning about 16 and 29 degrees, in turns (`qr/tests/tilt_sim.cpp`). The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.
 A find needs score 0.80 and a clear lead over the runner-up; the layer needs three in a row that agree. After that it is followed
 from its last place. Simulated results: `qr/tests/shape_sim.cpp`. `QRTracker debug` saves real pictures (`shot_<n>.bin`), and `qr/tests/replay.cpp` repeats the search on them.
 First real pictures (Quest 3, black mouse, dim desk): right in 6 of 10, scores 0.81 to 0.94; wrong ones up to 0.70.

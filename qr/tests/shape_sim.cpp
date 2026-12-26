@@ -8,6 +8,7 @@ static void Tri(std::vector<V3>& o, V3 a, V3 b, V3 c) { o.push_back(a); o.push_b
 static std::vector<V3> Box(float cx, float cy, float cz, float a, float b, float c) { std::vector<V3> o; V3 v[8]; for (int i = 0; i < 8; ++i) v[i] = { cx+(i&1?a:-a)/2, cy+(i&2?b:-b)/2, cz+(i&4?c:-c)/2 }; int q[6][4] = {{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}}; for (auto& f : q) { Tri(o, v[f[0]], v[f[1]], v[f[2]]); Tri(o, v[f[0]], v[f[2]], v[f[3]]); } return o; }
 static std::vector<V3> Mouse() { std::vector<V3> o; const int A = 48, B = 16; auto P = [&](int i, int j) { float a = i*6.2831853f/A, b = j*1.5707963f/B; float s = powf(cosf(b), .45f), y = .038f*powf(sinf(b), .8f), z = .058f*s*sinf(a), w = .034f*(1 - .16f*cosf(z/.058f*3.1f))*(1+.12f*z/.058f); y *= 1 + .25f*z/.058f; return V3{ w*s*cosf(a), y-.019f, z }; }; for (int i = 0; i < A; ++i) for (int j = 0; j < B; ++j) { Tri(o, P(i,j), P(i+1,j), P(i+1,j+1)); Tri(o, P(i,j), P(i+1,j+1), P(i,j+1)); } return o; }
 static std::vector<V3> Joy() { std::vector<V3> o = Box(0, -.09f, 0, .17f, .045f, .19f); auto add = [&](std::vector<V3> b) { o.insert(o.end(), b.begin(), b.end()); }; for (int i = 0; i < 9; ++i) { float t = i/8.f; add(Box(.004f*sinf(t*5), -.065f+t*.17f, -.02f*t, .036f+.012f*fabsf(t-.6f), .024f, .042f)); } add(Box(.0f, .105f, -.03f, .055f, .035f, .06f)); add(Box(-.055f, -.055f, .05f, .02f, .03f, .035f)); return o; }
+static std::vector<V3> FromFile(const char* p) { std::vector<V3> v; FILE* f = fopen(p, "rb"); char h[28]; if (!f || fread(h, 1, 28, f) != 28) return v; int n; memcpy(&n, h + 24, 4); v.resize(size_t(n) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); fclose(f); return v; }
 struct Obj { std::vector<V3> v; M3 R; V3 t; float alb; int tex; };
 struct Scene { std::vector<Obj> o; int desk; float base; };
 static void Render(const Scene& s, const Cam& c, const M3& W, V3 plane, std::vector<uint8_t>& out, float blur, float noise) {
@@ -24,7 +25,6 @@ static void Render(const Scene& s, const Cam& c, const M3& W, V3 plane, std::vec
     Grey a; a.w = h.w; a.h = h.h; a.v = im; int nb = (int)blur; for (int i = 0; i < nb; ++i) a = Blur(a); a = Half(a); out.resize(c.w*c.h); std::normal_distribution<float> N(0, noise); for (int i = 0; i < c.w*c.h; ++i) out[i] = (uint8_t)std::max(0.f, std::min(255.f, a.v[i]+N(rng)));
 }
 #ifndef SHAPE_NO_MAIN
-static std::vector<V3> FromFile(const char* p) { std::vector<V3> v; FILE* f = fopen(p, "rb"); char h[28]; if (!f || fread(h, 1, 28, f) != 28) return v; int n; memcpy(&n, h + 24, 4); v.resize(size_t(n) * 3); if (fread(v.data(), 12, v.size(), f) != v.size()) v.clear(); fclose(f); return v; }
 // shape_sim [pictures] [folder for sample pictures] [model.eqp]
 int main(int ac, char** av) {
     int n = ac > 1 ? atoi(av[1]) : 40; Cam c{ 640, 480, 435, 320, 240 }; const char* nm[2] = { "mouse", "joystick" }; const char* dn[3] = { "plain desk", "wood grain", "checked cloth" };
