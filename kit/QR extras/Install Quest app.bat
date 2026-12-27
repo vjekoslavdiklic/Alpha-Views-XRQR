@@ -3,7 +3,7 @@ rem Installs Equipment QR Tracker on the Quest over USB and opens it. Shows the 
 setlocal
 set "APK=%~dp0EquipmentQRTracker.apk"
 set "ADB="
-for %%P in ("%ProgramFiles%\Meta Quest Developer Hub\resources\bin\adb.exe" "%LOCALAPPDATA%\Programs\Meta Quest Developer Hub\resources\bin\adb.exe" "%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" "%APPDATA%\SideQuest\platform-tools\adb.exe") do if not defined ADB if exist %%P set "ADB=%%~P"
+for %%P in ("%ProgramFiles%\Meta VR Developer Hub\resources\bin\adb.exe" "%LOCALAPPDATA%\Programs\Meta VR Developer Hub\resources\bin\adb.exe" "%ProgramFiles%\Meta Quest Developer Hub\resources\bin\adb.exe" "%LOCALAPPDATA%\Programs\Meta Quest Developer Hub\resources\bin\adb.exe" "%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" "%APPDATA%\SideQuest\platform-tools\adb.exe") do if not defined ADB if exist %%P set "ADB=%%~P"
 if not defined ADB for /f "delims=" %%P in ('where adb 2^>nul') do if not defined ADB set "ADB=%%P"
 if not defined ADB (
   echo Could not find adb. Drag adb.exe into this window and press Enter.

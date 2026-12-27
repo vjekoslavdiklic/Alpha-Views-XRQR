@@ -1,7 +1,8 @@
-EQUIPMENT QR KIT - first test version
-=====================================
+EQUIPMENT QR KIT
+================
 Cutouts that find your equipment by QR code and take their shape from your 3D models.
-Tested only with a simulated camera and headset, not yet on a real Quest 3 or in MSFS.
+Finding items by shape needs no codes and was tested in MSFS on a Quest 3: see docs/INSTALL-WINDOWS.md
+on GitHub. Tracking with QR codes was tested with a simulated camera only.
 
 START WITH ONE ITEM AND ONE CODE.
 

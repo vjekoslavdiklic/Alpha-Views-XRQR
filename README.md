@@ -1,181 +1,127 @@
-# Alpha Views XR
+# Alpha Views XR – equipment tracking
 
-> **This is a modified version** of [GmoLargey's Alpha Views XR](https://github.com/GmoLargey/Alpha-Views-XR). It adds cutouts shaped
-> by your 3D models, placed by hand once or found by QR code. **[Run it](kit/README.md)** or [read how it works](qr/README.md). Please don't report its problems to GmoLargey.
+**Your real joystick, mouse and controls inside the VR cockpit, found automatically from their 3D scans. No QR codes, no markers.**
 
-**See your real hands, steering wheel and flight controls inside PC VR games.**
+[![Build](https://github.com/vjekoslavdiklic/Alpha-Views-XRQR/actions/workflows/qr-kit.yml/badge.svg?branch=main)](https://github.com/vjekoslavdiklic/Alpha-Views-XRQR/actions/workflows/qr-kit.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
+![Headset](https://img.shields.io/badge/headset-Meta%20Quest%203-1c1e20)
 
-**[▶ Demo video](https://github.com/GmoLargey/Alpha-Views-XR/raw/main/docs/video/AlphaViewsXR-demo.mp4)** (50 seconds, 36 MB download, 3D simulation)
+![A real joystick and mouse shown inside a Microsoft Flight Simulator cockpit](docs/images/tracking/msfs-cutouts.jpg)
+<p align="center"><em>Microsoft Flight Simulator 2020 on a Quest 3. The joystick and the mouse are the real ones, seen through the headset's cameras.</em></p>
 
-Alpha Views XR is an OpenXR API layer that cuts see-through sections into PC VR games, so your
-headset's passthrough camera shows your real room there. It works with the runtime's alpha
-channel where supported, with green / blue / pink colour-key passthrough (e.g. Virtual
-Desktop), or, on SteamVR headsets with cameras (Valve Index, Reverb G2 with Oasis, ...), with
-the headset camera's own picture. With games that share their depth, windows become 3D boxes and your hands hide behind
-game objects correctly. Everything is set up in the headset with hand tracking, controllers or
-the keyboard.
+In VR you can't see your own hardware. This project cuts openings into the game exactly where your equipment is, in its exact shape, so the
+headset's passthrough shows the real thing. The headset's cameras look for each item by the outline of its 3D model, and the opening stays on it.
 
-[Download](https://github.com/GmoLargey/Alpha-Views-XR/releases) · [User guide](packaging/README.txt) · [Building from source](#building-from-source) · [Support me on Ko-fi](https://ko-fi.com/virtuallyreal)
----
+It is a fork of [GmoLargey's Alpha Views XR](https://github.com/GmoLargey/Alpha-Views-XR), an OpenXR layer that shows passthrough inside PC VR games.
 
-## Features
+**[Install on Windows](docs/INSTALL-WINDOWS.md)** · **[Developer notes](docs/DEVELOPER-NOTES.md)** · **[Original features](docs/ALPHA-VIEWS-XR.md)**
 
-- **Hand cutouts:** your tracked hands show as passthrough.
-- **Windows:** rectangles, circles or free shapes around your wheel, shifter or HOTAS. Move,
-  resize, round, lock or snap them. Up to 32, saved per game.
-- **Depth boxes:** only the game *inside* the box is cut out, so you see your real wheel while
-  the dials behind stay.
-- **Box faces and keep boxes:** let passthrough in through chosen faces only, or keep what the
-  game draws inside a box.
-- **See-through slider:** how much room shows through each window.
-- **Hands behind objects:** game surfaces nearer than your hand cover it.
-- **Alpha, colour key or camera:** transparent, green / blue / pink, or the SteamVR headset
-  camera. Saved per runtime.
-- **Hands, controllers or keyboard,** with an in-headset guide panel. Without eye tracking, hands
-  and controllers point with a laser.
-- **Presets:** three window layouts per game.
-- **Games:** Direct3D 11 and Vulkan, 64 and 32-bit; Direct3D 12 experimental. Linux too.
-- **Test scene** to check it all before you play.
+> [!NOTE]
+> This is a working prototype, made and tested with one headset, one PC and two items. Expect rough edges, and see [Known limits](#known-limits).
 
-## Controls
+## What it does
 
-| Hand gestures | Controllers |
-| :---: | :---: |
-| ![Hand gestures](docs/images/Gestures.png) | ![Controllers](docs/images/Controllers.png) |
-| **Keyboard (Ctrl + Alt + key)** | **Shapes, boxes and colours** |
-| ![Keyboard shortcuts](docs/images/Keyboard.png) | ![Shapes and boxes](docs/images/Shapes.png) |
+- **Finds items by shape.** Give it an STL or OBJ of your joystick, throttle or mouse. Up to eight items, each tracked on its own.
+- **Any rotation.** An item can be turned any way on the desk and can lean up to about 20°.
+- **Uses both front cameras.** One place has to fit both pictures, which gives distance and rejects look-alikes.
+- **Stays put.** Look away, cover an item with your hand or recentre the view: the cutout stays on the real item.
+- **Follows moves.** Pick an item up and put it down elsewhere, and its cutout catches up within seconds.
+- **Works without the search too.** Place cutouts by hand once, or use printed QR codes.
+- **Stays private.** Pictures go only from your headset to your own PC and aren't saved unless you ask for it.
 
-## Requirements
+## How it works
 
-- Windows 10/11, 64-bit, and a headset with passthrough that streams PC VR; or Linux x86-64
-  (glibc 2.35+) with an OpenXR runtime that offers alpha-blended passthrough.
-- A game that runs in **OpenXR** mode with **Direct3D 11** or **Vulkan** (Direct3D 12
-  experimental; Linux: Vulkan). OpenGL games aren't supported. SteamVR-only (OpenVR) games
-  need **Alpha Views XR Injector** (installed with it), which loads GmoLargey's
-  [OpenComposite-Depth](https://github.com/GmoLargey/OpenComposite-Depth) instead of SteamVR so the game runs on
-  your OpenXR runtime. It isn't needed for OpenXR games, and doesn't add depth to OpenXR games that don't send it.
-  Tested with Automobilista 2 and Half-Life: Alyx.
-- A streamer or runtime with an **alpha channel** option, or with **colour-key passthrough**
-  (e.g. Virtual Desktop).
-- Boxes, keep boxes and hands behind objects need the game to send its depth
-  (`XR_KHR_composition_layer_depth`). The guide panel shows whether it does. OpenVR games through the
-  injector send their depth (Direct3D 11). If boxes cut out at the wrong distance (mostly OpenVR games through
-  OpenComposite; OpenXR games rarely need it), use **Calibrate depth** on the guide panel.
-
-## Getting started
-
-1. Download `AlphaViewsXR-Setup-<version>.exe` from [Releases](https://github.com/GmoLargey/Alpha-Views-XR/releases) and run it.
-   (Or extract the zip somewhere permanent and run `Install.bat`.)
-2. Check the right OpenXR runtime is selected, and that Alpha Views XR is **On** under
-   *Manage OpenXR API Layers* (SteamVR Settings > OpenXR shows both).
-3. Turn on your streamer's alpha option, or its colour-key passthrough and pick the same colour
-   in Alpha Views XR with **Ctrl+Alt+C**.
-4. Try the test scene first (Start menu: *Alpha Views XR test scene*).
-5. In a game: open **edit mode** with a picture-frame gesture, both grips + triggers, or
-   **Ctrl+Alt+E**. Frame your wheel to make a window, adjust it with its handles, then give
-   a thumbs up to save.
-
-Linux: download `AlphaViewsXR-<version>-linux.tar.gz`, extract it and run `./install.sh`
-(per user, no root). See [packaging/linux/README.txt](packaging/linux/README.txt).
-
-The full guide, including troubleshooting, is in [packaging/README.txt](packaging/README.txt).
-
-> **Safety:** Alpha Views XR can fail or show the wrong area at any time (for example if
-> tracking is lost). Don't rely on it to keep you safe; keep your play area clear. Some games,
-> online services and anti-cheat systems don't allow programs that change what a game shows,
-> so check first.
-
-## Building from source
-
-**You need:** Visual Studio 2022 with *Desktop development with C++* (MSVC and the Windows
-10/11 SDK, which provides `fxc.exe`), CMake 3.20+, and Git. Inno Setup 6 is needed only for the
-installer.
-
-Build everything (64-bit and 32-bit layers, test scene, zip, installer and source package
-in `dist\`):
-
-```powershell
-.\package.ps1
+```mermaid
+flowchart LR
+    M["Cutout maker<br/>(browser)"] -- "placed_1.eqp" --> T
+    M -- "placed_1.eqp" --> L
+    subgraph Quest 3
+      A["Quest app<br/>both front cameras"]
+      P["Passthrough"]
+    end
+    subgraph Windows PC
+      T["QRTracker.exe<br/>shape search"] -- "where the items are" --> L["OpenXR layer<br/>in the game"]
+      L -- "where the head is" --> T
+    end
+    A -- "small grey pictures<br/>over Wi-Fi" --> T
+    L -- "game picture with<br/>green cutouts" --> V["Virtual Desktop"]
+    V -- "green becomes<br/>passthrough" --> P
 ```
 
-Or just the 64-bit layer:
+| 1. Prepare the model | 2. Let it search |
+|:---:|:---:|
+| [![Cutout maker](docs/images/tracking/cutout-maker.png)](docs/images/tracking/cutout-maker.png) | [![QRTracker](docs/images/tracking/qrtracker.png)](docs/images/tracking/qrtracker.png) |
+| The cutout maker turns an STL into a model file, in your browser. | QRTracker shows what it sees. Lines from a real MSFS session. |
 
-```powershell
-.\packaging\gen_gestures.ps1     # once: draws packaging\gestures\*.bmp, used by guide_icons.rc
-cmake -S . -B build -A x64
-cmake --build build --config Release
-.\install.ps1                    # registers build\Release for the current user (-Machine: all users)
+![Outlines found in the pictures of both cameras](docs/images/tracking/two-cameras.jpg)
+<p align="center"><em>One place in the room must fit both pictures. Simulated test scene with the real scans.</em></p>
+
+## Quick start
+
+You need a Quest 3, Virtual Desktop, a game that runs in OpenXR, and a 3D model of your item in its real size.
+
+```
+git clone https://github.com/vjekoslavdiklic/Alpha-Views-XRQR.git C:\VR\Alpha-Views-XRQR
 ```
 
-For the 32-bit layer, use `-A Win32` and a separate folder (`build32`). CMake downloads the
-OpenXR SDK headers itself. The version number lives only in `CMakeLists.txt`.
+1. Run `kit\Alpha Views XR QR\Install.bat`.
+2. Connect the Quest by USB and run `kit\QR extras\Install Quest app.bat`.
+3. Open `kit\cutout-maker.html`, add your STL and save it as **Shape or hand 1** into the models folder.
+4. Run `kit\QR extras\QRTracker.exe`, press **Start tracking** in the Quest app, then start the test scene or your game.
 
-The Vulkan shaders are compiled by `dxc` from the Vulkan SDK when it is installed; otherwise the
-prebuilt SPIR-V headers in `spirv/` are used (`package.ps1` refreshes them).
+Ready-made programs are in `kit`, so nothing needs building. The **[Windows guide](docs/INSTALL-WINDOWS.md)** explains every step, with tests and fixes for common problems.
 
-### Linux
+## Tested with
 
-**You need:** GCC 11+ or Clang, CMake 3.20+, Git (Ubuntu: `sudo apt install build-essential cmake git`).
+| | |
+|---|---|
+| Headset | Meta Quest 3 |
+| Streaming | Virtual Desktop over Wi-Fi, OpenXR runtime VirtualDesktopXR 1.1.0, passthrough by green colour key |
+| PC | Windows laptop, NVIDIA GeForce GTX 1660 Ti |
+| Game | Microsoft Flight Simulator 2020 (Aerosoft boxed edition, installed through the Microsoft Store), Direct3D 11 |
+| Items | Logitech G300s mouse, Logitech WingMan Attack 2 joystick |
+| 3D scans | Creality Raptor scanner, exported as STL |
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./packaging/package.sh           # or: the tarball in dist/
-```
+Results from a session in MSFS with both cameras (27 December 2026):
 
-CMake downloads the OpenXR and Vulkan headers, DirectXMath and stb_truetype. The guide panel
-pictures come from `packaging/gestures/*_120.bmp` (made on Windows by `gen_gestures.ps1`;
-included in the source package).
+| | |
+|---|---|
+| Pictures while playing | about 7 a second from each camera |
+| One search round | 0.8 s on average |
+| First find after tracking started | mouse about 20 s, joystick about 30 s |
+| Difference between a one- and a two-camera fit | 2 to 9 mm |
 
-### Code style
+Not tested: Quest 3S and other headsets, other games, Windows 10, AMD graphics cards.
 
-`.clang-format` holds the code style (Visual Studio and VS Code use it when formatting). After changing
-the C++ files, run `clang-format -i` on them (clang-format 18+; Visual Studio installs it).
+## Known limits
 
-### Tests
+- **Light and background matter.** A dark item in front of dark clutter is hard to find. More light helps most.
+- **Joystick on your lap:** unreliable. Items standing on a desk work best.
+- **Fast movement isn't followed smoothly.** The cutout catches up when the item rests.
+- **Quick head turns** can shift a cutout for a few seconds until the item is seen again.
+- **Lookalikes:** a similar dark shape can be mistaken for the item at first. It corrects itself when the real one fits better.
+- **Direct3D 11 and Vulkan** games only (Direct3D 12 is experimental), as in the original project.
 
-`tests/` has a pretend OpenXR runtime and game (`-DAVXR_HARNESS=ON`, needs the Vulkan SDK or
-`libvulkan-dev`) that drives the layer with D3D11 or Vulkan and saves what it drew:
-`tests
-un_harness.ps1` (Windows: compares D3D11 with Vulkan), `tests/run_harness.sh` (Linux;
-Mesa's lavapipe works without a GPU).
+> [!WARNING]
+> Cutouts can be in the wrong place or missing at any time. Don't rely on them for your safety, and keep your play area clear. Some online games
+> and anti-cheat systems don't allow programs that change what a game shows.
 
-### Project layout
+## Documentation
 
-| Path | What it is |
-| --- | --- |
-| `layer.cpp` | The layer: OpenXR hooks, hand and controller input, windows and boxes, edit mode, Direct3D 11 drawing, Direct3D 12 through D3D11On12 |
-| `render_vk.h` | Vulkan drawing (Windows and Linux) |
-| `guide_font.h` | Linux: the guide panel's text (stb_truetype) and pictures |
-| `shaders.hlsl` | Shaders, compiled by `fxc` (Direct3D) and `dxc` (SPIR-V, Vulkan) into headers at build time |
-| `spirv/` | Prebuilt SPIR-V shader headers, for builds without `dxc` |
-| `linux/` | Linux manifest, export list and build helpers |
-| `tests/` | Test harness: pretend runtime and game |
-| `version.rc`, `guide_icons.rc` | DLL version info and the guide panel pictures |
-| `XR_APILAYER_GMO_alpha_views_xr.json` | OpenXR layer manifest |
-| `test_scene/` | `AlphaViewsXRTest.exe`, the OpenXR test scene |
-| `packaging/` | Inno Setup script, zip install scripts, user guide, licence files, and `gen_gestures.ps1`, which draws all the control pictures; `linux/` and `package.sh` for the Linux tarball |
-| `package.ps1` | Builds and packages everything (the Linux tarball through WSL, when installed) |
+| | |
+|---|---|
+| [Install on Windows](docs/INSTALL-WINDOWS.md) | Requirements, installing, setting up, testing, troubleshooting |
+| [Developer notes](docs/DEVELOPER-NOTES.md) | How it works inside, what was tried and measured, file formats, building, tests |
+| [Original README](docs/ALPHA-VIEWS-XR.md) | Windows, gestures, depth boxes, Linux and building from source |
+| [QR code kit](kit/QR%20extras/README-QR.txt) | Tracking with printed codes instead of shapes |
 
-## Licence
+## Credits and licence
 
-Copyright (C) 2026 GmoLargey.
+- [Alpha Views XR](https://github.com/GmoLargey/Alpha-Views-XR) by GmoLargey: the OpenXR layer that this is built on. This fork is a modified version (changed since
+  26 December 2026) and not an official release, so
+  please report its problems [here](https://github.com/vjekoslavdiklic/Alpha-Views-XRQR/issues) and not to GmoLargey.
+- [ZXing](https://github.com/zxing/zxing) (Apache-2.0) reads QR codes in the Quest app. [stb_image](https://github.com/nothings/stb) (public domain) decodes pictures in QRTracker.
+- The equipment tracking was developed with Claude, Anthropic's AI model.
 
-Alpha Views XR is free software under the **GNU General Public License version 3**
-(GPL-3.0-only): see [LICENSE](LICENSE). You may use, share and change it. If you share a changed
-version, you must share its source under the same licence. Please give it a different name and
-OpenXR layer name (`XR_APILAYER_<you>_...`) so it can't be confused with, or clash with, the
-official layer.
-
-The test scene links the Khronos OpenXR loader (Apache-2.0) and JsonCpp (MIT), and the
-Linux layer builds in DirectXMath (MIT) and stb_truetype (MIT / public domain): see
-[THIRD_PARTY_NOTICES.txt](packaging/THIRD_PARTY_NOTICES.txt). Names of games, headsets,
-streaming apps and runtimes belong to their owners; Alpha Views XR isn't made, endorsed or
-supported by any of them.
-
-## Support
-
-If Alpha Views XR is useful to you, you can support me on
-[Ko-fi](https://ko-fi.com/virtuallyreal). Bug reports are welcome in [Issues](https://github.com/GmoLargey/Alpha-Views-XR/issues):
-please attach `%LOCALAPPDATA%\AlphaViewsXR\log.txt` (Linux: `~/.local/share/AlphaViewsXR/log.txt`)
-from the game that had the problem.
+Licensed under the [GNU General Public License v3.0](LICENSE). Not affiliated with Meta, Microsoft, Logitech, Creality or Virtual Desktop.
