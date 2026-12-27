@@ -22,7 +22,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Equipment Tracker")]
 [assembly: AssemblyProduct("Alpha Views XR equipment tracking")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.5", FrameworkDisplayName = ".NET Framework 4.5")]
 
 static class Look
@@ -254,7 +254,7 @@ class Preview : Control
 
 class EquipmentTracker : Form
 {
-	const string AppVersion = "0.5", Package = "local.avxr.qr", LayerJson = "XR_APILAYER_GMO_alpha_views_xr.json", LayersKey = @"SOFTWARE\Khronos\OpenXR\1\ApiLayers\Implicit";
+	const string AppVersion = "0.6", TwoCameraVersion = "0.5", Package = "local.avxr.qr", LayerJson = "XR_APILAYER_GMO_alpha_views_xr.json", LayersKey = @"SOFTWARE\Khronos\OpenXR\1\ApiLayers\Implicit";
 	static readonly bool Windows = Environment.OSVersion.Platform == PlatformID.Win32NT; // elsewhere only for trying the window out
 
 	readonly string kit, data;
@@ -271,7 +271,7 @@ class EquipmentTracker : Form
 	readonly NumericUpDown marginBox = new NumericUpDown();
 	readonly FlowLayoutPanel edit = new FlowLayoutPanel();
 	readonly StateRow layerRow, appRow, trackerRow, testRow, headsetRow, picturesRow, gameRow, itemsRow;
-	readonly FlatButton layerButton, layerOff, appButton, trackerButton, testButton, picturesButton;
+	readonly FlatButton layerButton, layerOff, appButton, openButton, trackerButton, testButton, picturesButton;
 	readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 500 };
 	bool filling, busy;
 	int tick;
@@ -307,12 +307,13 @@ class EquipmentTracker : Form
 		layerButton = new FlatButton("Switch on", true, delegate { SetLayer(true); });
 		layerOff = new FlatButton("Switch off", false, delegate { SetLayer(false); });
 		appButton = new FlatButton("Install app", true, InstallApp);
+		openButton = new FlatButton("Open in headset", false, OpenApp);
 		trackerButton = new FlatButton("Start tracker", true, ToggleTracker);
 		testButton = new FlatButton("Start VR test", true, ToggleTest);
 		picturesButton = new FlatButton("Save camera pictures", false, SavePictures);
-		foreach (var b in new[] { layerButton, layerOff, appButton, trackerButton, testButton }) b.Margin = new Padding(Look.S(6), 0, 0, 0);
+		foreach (var b in new[] { layerButton, layerOff, appButton, openButton, trackerButton, testButton }) b.Margin = new Padding(Look.S(6), 0, 0, 0);
 		layerRow = new StateRow("Cutouts in VR games", layerOff, layerButton);
-		appRow = new StateRow("Headset app", appButton);
+		appRow = new StateRow("Headset app", openButton, appButton);
 		trackerRow = new StateRow("Tracker", trackerButton);
 		testRow = new StateRow("VR test", testButton);
 		headsetRow = new StateRow("Headset is connected");
@@ -761,7 +762,7 @@ class EquipmentTracker : Form
 	string Adb(string args, int seconds)
 	{
 		var all = new StringBuilder();
-		using (var p = new Process { StartInfo = new ProcessStartInfo(adb, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } })
+		using (var p = new Process { StartInfo = new ProcessStartInfo(adb, (serial.Length > 0 ? "-s " + serial + " " : "") + args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true } })
 		{
 			DataReceivedEventHandler h = delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (all) all.AppendLine(e.Data); };
 			p.OutputDataReceived += h;
@@ -774,21 +775,70 @@ class EquipmentTracker : Form
 		}
 		lock (all) return all.ToString();
 	}
-	void InstallApp()
+	bool NeedAdb()
 	{
-		if (busy) return;
-		string apk = Path.Combine(kit, "QR extras", "EquipmentQRTracker.apk");
-		if (!File.Exists(apk)) { Tell("This file is missing:\n" + apk, MessageBoxIcon.Warning); return; }
 		if (FindAdb().Length == 0)
 		{
 			if (MessageBox.Show(this, "The program \"adb\" is needed to install apps on the headset. It comes with Meta's Developer Hub.\n\nOK: choose adb.exe yourself, if you have it.\nCancel: install Meta's Developer Hub first (the download page opens).", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
 			{
 				Open("https://developers.meta.com/horizon/downloads/package/oculus-developer-hub-win/");
-				return;
+				return false;
 			}
 			using (var d = new OpenFileDialog { Filter = "adb.exe|adb.exe", Title = "Where is adb.exe?" }) if (d.ShowDialog(this) == DialogResult.OK) adb = d.FileName;
-			if (!File.Exists(adb)) return;
+			if (!File.Exists(adb)) return false;
 		}
+		return true;
+	}
+	void OpenApp()
+	{
+		if (busy || !NeedAdb()) return;
+		busy = true;
+		openButton.Enabled = appButton.Enabled = false;
+		appRow.Set(Look.Blue, "...", "Looking for the headset...");
+		Later(delegate
+		{
+			string problem;
+			try
+			{
+				problem = Headset();
+				if (problem == null)
+				{
+					string r = Adb("shell am start -n " + Package + "/.MainActivity", 30);
+					if (r.Contains("does not exist")) problem = "The app isn't on this headset. Press Install app first.";
+					else if (r.Contains("Error")) problem = "The headset didn't open the app: " + r.Trim();
+				}
+			}
+			catch (Exception e) { problem = e.Message; }
+			Here(delegate
+			{
+				busy = false;
+				openButton.Enabled = appButton.Enabled = true;
+				if (problem == null) Say("The app is open in the headset. Press Start tracking there, then open Virtual Desktop.");
+				else { appRow.Set(Look.Red, "!", problem); appProblem = problem; Say(problem); }
+			});
+		});
+	}
+	string serial = "", appProblem = "";
+	// The connected headset, by USB, or by Wi-Fi if that is switched on in Meta's Developer Hub. Null: found
+	string Headset()
+	{
+		// Its background part must not inherit our pipes, or reading them would never end
+		using (Process p = Process.Start(new ProcessStartInfo(adb, "start-server") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(20000);
+		serial = "";
+		string[] dev = Adb("devices", 20).Split('\n').Select(l => l.Trim()).Where(l => l.Contains("\t")).OrderBy(l => l.Contains(":") ? 1 : 0).ToArray();
+		if (dev.Length == 0) return "No headset found. Connect it by USB, switch it on, and turn on developer mode in the Meta Horizon phone app.";
+		string[] ready = dev.Where(d => d.EndsWith("\tdevice")).ToArray();
+		if (ready.Length == 0) return "Put the headset on and allow USB debugging. Then try again.";
+		if (ready.Count(d => !d.Contains(":")) > 1) return "More than one headset or phone is connected by USB. Leave only the Quest.";
+		serial = ready[0].Split('\t')[0];
+		return null;
+	}
+	void InstallApp()
+	{
+		if (busy) return;
+		string apk = Path.Combine(kit, "QR extras", "EquipmentQRTracker.apk");
+		if (!File.Exists(apk)) { Tell("This file is missing:\n" + apk, MessageBoxIcon.Warning); return; }
+		if (!NeedAdb()) return;
 		busy = true;
 		appButton.Enabled = false;
 		appRow.Set(Look.Blue, "...", "Looking for the headset...");
@@ -822,26 +872,24 @@ class EquipmentTracker : Form
 	}
 	void AppDone(string problem)
 	{
+		appProblem = problem ?? "";
 		if (problem == null) { installedApp = AppVersion; oldApp = false; WriteNotes(); Say("The headset app is installed and open in the headset."); }
 		else { appRow.Set(Look.Red, "!", problem); Say(problem); }
 	}
 	string Install(string apk, bool removeFirst) // null: done
 	{
-		// Its background part must not inherit our pipes, or reading them would never end
-		using (Process p = Process.Start(new ProcessStartInfo(adb, "start-server") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(20000);
-		string[] dev = Adb("devices", 20).Split('\n').Select(l => l.Trim()).Where(l => l.Contains("\t")).ToArray();
-		if (dev.Length == 0) return "No headset found. Connect it by USB, switch it on, and turn on developer mode in the Meta Horizon phone app.";
-		if (!dev.Any(d => d.EndsWith("\tdevice"))) return "Put the headset on and allow USB debugging. Then press Install app again.";
+		string none = Headset();
+		if (none != null) return none;
 		Here(delegate { appRow.Set(Look.Blue, "...", "Installing..."); });
-		if (removeFirst) Adb("-d uninstall " + Package, 60);
-		string r = Adb("-d install -r -g \"" + apk + "\"", 180);
+		if (removeFirst) Adb("uninstall " + Package, 60);
+		string r = Adb("install -r -g \"" + apk + "\"", 180);
 		if (r.Contains("UPDATE_INCOMPATIBLE")) return "other key";
 		if (!r.Contains("Success"))
 		{
 			Here(delegate { Say(r.Trim()); });
-			return r.Contains("more than one") ? "More than one headset or phone is connected by USB. Leave only the Quest." : "The headset refused the app. The reason is under Messages.";
+			return "The headset refused the app. The reason is under Messages.";
 		}
-		Adb("-d shell am start -n " + Package + "/.MainActivity", 30);
+		Adb("shell am start -n " + Package + "/.MainActivity", 30);
 		return null;
 	}
 
@@ -888,7 +936,7 @@ class EquipmentTracker : Form
 		if (m.Success) placed.Add(int.Parse(m.Groups[1].Value));
 		if (l.StartsWith("Quest connected")) { quest = true; if (installedApp.Length == 0) { installedApp = "?"; WriteNotes(); } }
 		if (l.StartsWith("Quest not sending")) { quest = pictures = game = false; score.Clear(); }
-		if (l.StartsWith("Quest: ")) { oldApp = !l.Contains("app " + AppVersion); twoCameras = l.Contains("both cameras"); if (!oldApp && installedApp != AppVersion) { installedApp = AppVersion; WriteNotes(); } }
+		if (l.StartsWith("Quest: ")) { Match v = Regex.Match(l, @"app ([\d.]+)"); string now = v.Success ? v.Groups[1].Value : ""; oldApp = Num(now) < Num(TwoCameraVersion); twoCameras = l.Contains("both cameras"); if (installedApp != now) { installedApp = now; WriteNotes(); } }
 		if (l.StartsWith("***")) oldApp = true;
 		if (l.StartsWith("STOPPED: ")) trackerEnd = l.Substring(9);
 		if (l.StartsWith("Codes in view:"))
@@ -949,10 +997,12 @@ class EquipmentTracker : Form
 	}
 
 	// ---------- State ----------
+	bool streamer = true;
 	void Tick()
 	{
 		if (++tick % 6 == 1) // every 3 seconds: things that other programs can change
 		{
+			if (Windows) streamer = Process.GetProcessesByName("VirtualDesktop.Streamer").Length > 0;
 			CheckLayer();
 			bool changed = false;
 			for (int i = 1; i <= 8; ++i)
@@ -985,13 +1035,16 @@ class EquipmentTracker : Form
 		if (test != null) testRow.Set(Look.Green, "ok", "Running. Click its window, then: 3 blue background, R recentre, Esc quit.");
 		else if (testEnd.Length > 0) testRow.Set(Look.Red, "!", testEnd);
 		else testRow.Set(Look.Grey, "", "A simple scene to try the cutouts without your simulator.");
+		if (quest) appProblem = "";
 		if (!busy)
 		{
-			if (oldApp) appRow.Set(Look.Amber, "!", "The headset has another version. Connect it by USB and press Install app.");
+			if (appProblem.Length > 0) appRow.Set(Look.Red, "!", appProblem);
+			else if (oldApp) appRow.Set(Look.Amber, "!", "The headset has another version. Connect it by USB and press Install app.");
 			else if (installedApp == AppVersion) { appRow.Set(Look.Green, "ok", "Installed, version " + AppVersion + "."); }
+			else if (installedApp.Length > 0 && installedApp != "?") appRow.Set(Look.Green, "ok", "Version " + installedApp + " works. " + AppVersion + " is here too: press Install app to update.");
 			else if (installedApp == "?") appRow.Set(Look.Green, "ok", "Installed.");
 			else if (appRow.Detail.Length == 0) appRow.Set(Look.Grey, "", "Connect the Quest by USB, then press Install app.");
-			bool need = oldApp || installedApp.Length == 0;
+			bool need = oldApp || installedApp != AppVersion && installedApp != "?";
 			appButton.Text = need ? "Install app" : "Install again";
 			appButton.Main = need;
 		}
@@ -1012,8 +1065,9 @@ class EquipmentTracker : Form
 		else if (oldApp) Next(3, "Update the headset app", "Connect the Quest by USB and press Install app. Then press Start tracking in the headset again.");
 		else if (installedApp.Length == 0 && !on) Next(3, "Install the headset app", "Connect the Quest by USB and press Install app. Is it already there? Then press Start tracker.");
 		else if (!on) Next(4, "Start the tracker", "Press Start tracker. If Windows asks, allow it on private networks.");
-		else if (!quest) Next(5, "Start tracking in the headset", "In the headset, open Library > Unknown Sources > Equipment QR Tracker and press Start tracking.");
+		else if (!quest) Next(5, "Start tracking in the headset", "With the USB cable in, press Open in headset. Or open Library > Unknown Sources > Equipment QR Tracker. Then press Start tracking there.");
 		else if (shapes.Length == 0) Next(7, "Place your areas by hand", "In VR, press Ctrl+Alt+E, drag each cutout onto the real thing, and press Ctrl+Alt+E again.");
+		else if (!game && !streamer) Next(6, "Start Virtual Desktop Streamer", "It must be installed and running on this PC. Then connect Virtual Desktop in the headset.");
 		else if (!game) Next(6, "Start the VR test or your simulator", "Connect Virtual Desktop in the headset first. Then press Start VR test, or start your simulator in VR.");
 		else if (found < shapes.Length) Next(7, "Look at " + names, "Look from 30 to 100 cm, take your hand off, and move your head slowly to each side. Good light helps.");
 		else { nextBar.BackColor = Look.Green; nextTitle.Text = "Everything is found"; nextText.Text = "The cutouts follow your equipment. Leave this window open while you fly."; }

@@ -8,7 +8,8 @@ BT=$(ls -d "${ANDROID_HOME:?Set ANDROID_HOME}"/build-tools/* | sort -V | tail -1
 Z=$A/zxing-core-3.5.3.jar
 [ -f "$Z" ] || curl -fsSL -o "$Z" https://repo1.maven.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
 mkdir "$W/cls" "$W/dex"
-"$BT/aapt2" link -I "$L" --manifest "$A/AndroidManifest.xml" --min-sdk-version 32 --target-sdk-version 34 -o "$W/u.apk"
+"$BT/aapt2" compile --dir "$A/res" -o "$W/res.zip"
+"$BT/aapt2" link -I "$L" --manifest "$A/AndroidManifest.xml" --min-sdk-version 32 --target-sdk-version 34 -o "$W/u.apk" "$W/res.zip"
 javac -nowarn -source 8 -target 8 -cp "$L:$Z" -d "$W/cls" "$A"/java/local/avxr/qr/*.java
 (cd "$W/cls" && jar cf "$W/app.jar" .)
 "$BT/d8" --release --min-api 32 --lib "$L" --output "$W/dex" "$W/app.jar" "$Z"

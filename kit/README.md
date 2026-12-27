@@ -13,7 +13,7 @@ the tracker and the VR test. The other files are the programs that it uses.
 | Ctrl+Alt+P | All cutouts on or off |
 | 3, R, Esc | In the VR test: blue background, recentre, quit |
 
-Versions in this folder: layer 1.8.1-qr9, Equipment Tracker 1.0, QRTracker 0.15, Quest app 0.5.
+Versions in this folder: layer 1.8.1-qr9, Equipment Tracker 1.1, QRTracker 0.15, Quest app 0.6.
 
 **Update:** close everything, then `git pull`. Press **Install app** again if the window says that the app is old.
 

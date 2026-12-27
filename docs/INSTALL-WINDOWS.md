@@ -32,7 +32,7 @@ From an empty PC to your real joystick in the cockpit. Plan about an hour for th
 | | |
 |---|---|
 | Windows | 10 or 11, 64-bit |
-| [Virtual Desktop](https://www.vrdesktop.net) | The app on the Quest and the Streamer on the PC, with **VDXR** as OpenXR runtime |
+| [Virtual Desktop](https://www.vrdesktop.net) | The app on the Quest, and **Virtual Desktop Streamer** installed and running on the PC, with **VDXR** as OpenXR runtime. Without the Streamer there is no VR picture and nothing to find. |
 | Quest software | An up-to-date Horizon OS. Meta opened the cameras to apps in v74, and some of its pages ask for v76. |
 | [Meta Quest Developer Hub](https://developers.meta.com/horizon/downloads/package/oculus-developer-hub-win/), now called Meta VR Developer Hub | Brings `adb`, which installs the app. SideQuest or the Android platform tools work too. |
 | [Git for Windows](https://git-scm.com/download/win) | To download and update. Or use **Code > Download ZIP** on GitHub. |
@@ -80,7 +80,12 @@ From now on it loads by itself in every OpenXR program.
 
 The app then opens in the headset, and the cable can go.
 
-Later you find it under **Library > Unknown Sources > Equipment QR Tracker**. On the first **Start tracking** it asks for the camera: allow it.
+Later, open it in one of two ways:
+
+- **From the PC:** press **Open in headset** in Equipment Tracker, with the USB cable connected. It also works by Wi-Fi if you switched on ADB over Wi-Fi in Meta's Developer Hub.
+- **In the headset:** **Library > Unknown Sources > Equipment QR Tracker**. The headset lists apps that aren't from the store only there, not in the normal app menu.
+
+ On the first **Start tracking** it asks for the camera: allow it.
 
 ## 5. Set up Virtual Desktop
 
@@ -160,7 +165,7 @@ The file `tracker_log.txt` has more detail:
 ## 8. Fly
 
 1. Open **Equipment Tracker** and press **Start tracker**. Leave the window open.
-2. In the headset, press **Start tracking** in the Equipment QR Tracker app.
+2. Press **Open in headset**, or open the Equipment QR Tracker app yourself. In the headset, press **Start tracking**.
 3. Open Virtual Desktop and connect.
 4. Start Microsoft Flight Simulator and switch to VR with **Ctrl+Tab**.
 5. Look at each item for a few seconds until its cutout is there.
@@ -195,6 +200,7 @@ This works without QRTracker and the Quest app, and for things that can't be fou
 | **Installing asks for USB debugging** | Put the headset on, allow it, and press **Install app** again. |
 | **The headset has the app from another source** | It is signed with another key. Let Equipment Tracker remove it first. |
 | **`Headset is connected` stays orange** | Is tracking started in the app? Are both on the same network, not a guest network? Allow QRTracker in the Windows firewall. If it still fails, type the PC's address into the Quest app. |
+| **The app isn't in the headset's menu** | Look under **Library > Unknown Sources**. If it isn't there either, install version 0.6 or newer, which has an icon, and restart the headset. **Open in headset** opens it from the PC. |
 | **The headset app is old** | Connect it by USB, press **Install app**, then **Start tracking** in the headset. |
 | **`One camera`** | It still works, only less surely. In `tracker_log.txt`, the line that starts with `Quest:` says why the second one didn't open. |
 | **`VR test or game is running` stays orange** | Normal until one of them runs in VR. If it stays, look in `log.txt`. |

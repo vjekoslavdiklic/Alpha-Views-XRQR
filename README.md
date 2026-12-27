@@ -7,6 +7,9 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)
 ![Headset](https://img.shields.io/badge/headset-Meta%20Quest%203-1c1e20)
 
+![Demo: the cutouts stay on the real joystick and mouse while the head moves](docs/images/tracking/demo.gif)
+<p align="center"><em>Recorded on a Quest 3 in the VR test scene. The spinning cube is virtual, the joystick and the mouse are real. Each cutout is found from the item's STL file and stays on it while the head moves.</em></p>
+
 ![A real joystick and mouse shown inside a Microsoft Flight Simulator cockpit](docs/images/tracking/msfs-cutouts.jpg)
 <p align="center"><em>Microsoft Flight Simulator 2020 on a Quest 3. The joystick and the mouse are the real ones, seen through the headset's cameras.</em></p>
 
@@ -63,7 +66,7 @@ The picture shows a simulated desk with the real scans.
 
 ## Quick start
 
-You need a Quest 3, Virtual Desktop, a game that runs in OpenXR, and a 3D model of your item in its real size.
+You need a Quest 3, Virtual Desktop on the headset with **Virtual Desktop Streamer running on the PC**, a game that runs in OpenXR, and a 3D model of your item in its real size.
 
 ```
 git clone https://github.com/vjekoslavdiklic/Alpha-Views-XRQR.git C:\VR\Alpha-Views-XRQR
@@ -75,7 +78,7 @@ Then open **`kit\Equipment Tracker.exe`** and follow the bar at the top. It lead
 2. **Add** the STL or OBJ files of your equipment.
 3. **Install** the headset app over USB.
 4. **Start** the tracker.
-5. Press **Start tracking** in the headset.
+5. Press **Open in headset**, then **Start tracking** in the headset.
 6. Start the VR test, or your simulator in VR.
 7. **Look** at your equipment until it is found.
 

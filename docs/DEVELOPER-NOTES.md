@@ -192,6 +192,8 @@ brings, which knows **C# 5 only**: no `$""` strings, no `?.`.
 - The layer is registered in `HKEY_LOCAL_MACHINE`. The window starts itself again as administrator with `--layer-on` or `--layer-off` for that step alone. Other
   copies of Alpha Views XR are switched off (value 1), not deleted.
 - `adb start-server` is run first and without redirected output. Its server would inherit the pipe otherwise, and reading would never end.
+- **Open in headset** runs `adb shell am start`. It takes the headset on USB first, then one connected by Wi-Fi. It only opens the app: the user presses Start tracking, so nothing on
+  the PC can switch the cameras on.
 - `Model.Import` follows the cutout maker's steps. In addition it tries all six ways up and keeps the one where most surface touches the desk. With the two scans used
   for testing, all ways of turning the file gave the same standing model.
 - Names and units are in `equipment.txt` beside the model files.
@@ -209,7 +211,7 @@ All numbers are little-endian. Head and room axes are OpenXR's: x right, y up, z
 | Direction | Text | Meaning |
 |---|---|---|
 | Quest to PC, first as broadcast | `AVQR1 ...` | Hello with the time, and poses of QR codes in view |
-| Quest to PC | `AVQR2 app 0.5, both cameras; ...` | State, for the log |
+| Quest to PC | `AVQR2 app 0.6, both cameras; ...` | State, for the log |
 | PC to Quest | `AVQR1-PC` | I'm here |
 | PC to Quest | `AVQR1-PC PIC JPG TWO` | Send pictures, as JPEG, from both cameras |
 

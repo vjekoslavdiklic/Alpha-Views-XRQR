@@ -9,7 +9,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = (int) (24 * getResources().getDisplayMetrics().density); l.setPadding(p, p, p, p);
-        TextView t = new TextView(this); t.setTextSize(24); t.setText("Equipment QR Tracker 0.5"); l.addView(t);
+        TextView t = new TextView(this); t.setTextSize(24); t.setText("Equipment QR Tracker 0.6"); l.addView(t);
         TextView d = new TextView(this); d.setTextSize(16); d.setText("Start QRTracker.exe on your PC, press Start here, then open Virtual Desktop. The camera runs until you press Stop. It sends code positions to your PC. If you find items by shape, it also sends small grey camera pictures to QRTracker on your PC over your own network; they are only saved if you ask QRTracker to."); l.addView(d);
         ip = new EditText(this); ip.setHint("PC address, only if it isn't found by itself (like 192.168.1.20)"); ip.setInputType(InputType.TYPE_CLASS_PHONE); ip.setSingleLine(true);
         ip.setText(getSharedPreferences("s", 0).getString("ip", "")); l.addView(ip);

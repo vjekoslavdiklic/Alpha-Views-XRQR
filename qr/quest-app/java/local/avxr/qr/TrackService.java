@@ -101,7 +101,7 @@ public class TrackService extends Service {
             s.append(' ').append(f.size()); StringBuilder ids = new StringBuilder();
             for (QrPose.Tag g : f) { double[] k = QrPose.quat(g.R); s.append(' ').append(g.id); for (double v : k) s.append(' ').append((float) v); for (double v : g.t) s.append(' ').append((float) v); s.append(' ').append((float) g.err); ids.append(ids.length() > 0 ? ", " : "").append(g.id); }
             send(s.toString().getBytes("US-ASCII")); if (!f.isEmpty()) seen = ids.toString();
-            if (now - lastInfo > 5000 && pc != null) { lastInfo = now; send(("AVQR2 app 0.5, " + two + "; " + info).getBytes("US-ASCII")); }
+            if (now - lastInfo > 5000 && pc != null) { lastInfo = now; send(("AVQR2 app 0.6, " + two + "; " + info).getBytes("US-ASCII")); }
             if (now - lastNote > 500) { lastNote = now; boolean link = pc != null && now - pcSeen < 5000;
                 status = (link ? "Connected to the PC at " + pc.getHostAddress() + "." : "Looking for the PC. Is QRTracker.exe running, on the same network?") + "\nCodes in view now: " + (ids.length() == 0 ? "none" : ids) + "\nLast seen: " + seen + (wantPics ? "\nFinding items by shape: " + (now - lastShot < 3000 ? sentPics + " pictures sent to your PC." : picNote + ".") : "\nThe PC isn't asking for pictures (no model to find by shape).") + "\nCameras: " + two + "\nPicture " + w + "×" + ht + ", " + Math.round(ms) + " ms each"; }
         } catch (IllegalStateException e) { /* the picture was dropped while closing */ }
