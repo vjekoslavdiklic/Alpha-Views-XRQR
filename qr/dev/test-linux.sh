@@ -33,12 +33,15 @@ g++ -std=c++17 -O3 -w "$R/qr/tests/shape_feed.cpp" -o "$T/feed" -lpthread
 shape() { # name, extra arguments for the feeder
     local D=$T/$1; mkdir -p "$D/data"; echo '1.0 0 0 0 1 1' > "$D/data/settings.cfg"; echo '0 1' > "$D/data/windows_AVXR_Harness.cfg"; "$T/feed" model "$D/data/placed_1.eqp"
     ALPHA_VIEWS_DIR=$D/data "$T/qrtracker" > "$D/tracker.txt" & local P=$!; sleep 1
-    (cd "$D"; "$T/feed" send -0.06 -0.36 -0.52 0.3 90 ${@:2}) & local J=$!
+    (cd "$D"; "$T/feed" send -0.06 -0.36 -0.52 0.3 ${SHAPE_COUNT:-90} ${@:2}) & local J=$!
     (cd "$D"; ALPHA_VIEWS_DIR=$D/data HARNESS_NODEPTH=1 "$B/xr_harness" "$B/libXR_APILAYER_GMO_alpha_views_xr.so" vulkan out.png ${SHAPE_FRAMES:-2000} > harness.txt)
     kill $J $P 2>/dev/null || true; wait $J $P 2>/dev/null || true; grep 'Shape' "$D/data/log.txt" || true
 }
 shape shape_moved 0.17
 python3 "$R/qr/tests/cmp_shape.py" "$T/shape_moved" "$T/shape_moved/data/placed_1.eqp" 0.17 -0.36 -0.52 0.3 && echo "shape_moved: PASS"
 shape shape_absent 0.17 absent; ! grep -q 'Shape' "$T/shape_absent/data/log.txt" && echo "shape_absent: PASS"
+# The same from two cameras
+TWO=1 SHAPE_COUNT=200 SHAPE_FRAMES=4600 shape shape_two 0.17
+python3 "$R/qr/tests/cmp_shape.py" "$T/shape_two" "$T/shape_two/data/placed_1.eqp" 0.17 -0.36 -0.52 0.3 && echo "shape_two: PASS"; grep -m1 "Two cameras" "$T/shape_two/data/tracker_log.txt"
 run still 0.25 -0.3 -0.12 -0.10 -0.62
 run moved_then_hidden -0.5 -0.5 0.10 -0.05 -0.55 -0.14

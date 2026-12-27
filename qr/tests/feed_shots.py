@@ -16,15 +16,18 @@ def hello():
 s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('0.0.0.0',47991));s.listen(1)
 for t in(head,hello): threading.Thread(target=t,daemon=True).start()
 c,_=s.accept()
-for p in files:
-    b=open(p,'rb').read();cur[:]=struct.unpack_from('<7f',b,76);print(p.split('/')[-1],flush=True);time.sleep(.3);e=now()+per
+def send(p,t,first):
+    b=open(p,'rb').read();h=bytearray(b[:76]);body=b[104:]
+    if J:
+        import cv2,numpy as np
+        w,q=struct.unpack_from('<2i',h,4);body=cv2.imencode('.jpg',np.frombuffer(body,np.uint8).reshape(q,w),[1,85])[1].tobytes();h[3]=ord('J');struct.pack_into('<i',h,12,len(body))
+    h[2]=ord('L' if first else 'I');struct.pack_into('<qq',h,16,t,int(now()*1e9));c.sendall(bytes(h)+body)
+for p in files: # with shot_<n>_r.bin beside it (and unless ONE=1): from both cameras
+    b=open(p,'rb').read(104);cur[:]=struct.unpack_from('<7f',b,76);print(p.split('/')[-1],flush=True);time.sleep(.3);e=now()+per;r=p[:-4]+'_r.bin';two=os.path.exists(r) and not os.environ.get('ONE')
     while now()<e:
-        t=int(now()*1e9);h=bytearray(b[:76]);struct.pack_into('<qq',h,16,t,int(now()*1e9))
-        body=b[104:]
-        if J:
-            import cv2,numpy as np
-            w,q=struct.unpack_from('<2i',h,4);body=cv2.imencode('.jpg',np.frombuffer(body,np.uint8).reshape(q,w),[1,90])[1].tobytes();h[3]=ord('J');struct.pack_into('<i',h,12,len(body))
-        time.sleep(LATE)
-        try: c.sendall(bytes(h)+body)
+        t=int(now()*1e9);time.sleep(LATE)
+        try:
+            send(p,t,two)
+            if two: send(r,t,False)
         except OSError: sys.exit()
-        time.sleep(.3)
+        time.sleep(float(os.environ.get('EVERY','.3')))

@@ -36,6 +36,13 @@ The layer watches its own STAGE and LOCAL spaces and the head's pose: a jump tha
 along. QRTracker gets head poses without these moves, so its room never moves. `qr/tests/jump_test.cpp` checks it without any new finds.
 In QRTracker an item followed five times is *sure*: only strong proof, seen from two sides, sends it elsewhere.
 
+## Two cameras
+
+The app opens the right camera too when QRTracker's hello says `TWO`, and goes on with one if that fails. A pair is sent as `AVLJ` (left) followed by `AVIJ`
+(right), each with its own time and calibration. `pc/stereo.h` fits the model to both pictures at once; `places.h` judges every place that way, `Follow` uses it for
+the distance. `Two cameras: n fits, x mm ...` in the log shows how far one and two cameras disagree: a large, steady x means the calibration is off.
+Tests: `stereo_sim.cpp` (accuracy), `stereo_shots.cpp` + `feed_shots.py` (whole scenes through QRTracker).
+
 ## Finding items by shape
 
 In short: `SearchAt` looks at one desk height at a time (first the one where another item stands), `Search` at any height, and `pc/places.h` keeps

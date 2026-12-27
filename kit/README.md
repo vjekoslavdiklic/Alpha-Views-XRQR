@@ -52,7 +52,8 @@ If you recentre (Ctrl+Space in MSFS, or the Meta button), the cutouts stay on th
 while you look away or cover it with your hand. If you move it, the cutout follows within a few seconds once you look at it.
 `log.txt` notes every 20 seconds how many finds were used and why others weren't.
 
-The number of pictures a second and their age are shown too. Below 2 a second or older than 1 s means the Wi-Fi is too busy.
+The number of pictures a second and their age are shown too. With Quest app 0.5 it says `both cameras`: the left and the
+right one are used together, which tells the distance. If it says `one camera`, everything still works, only less surely; the line `Quest: ...` in `tracker_log.txt` says why. Below 2 a second or older than 1 s means the Wi-Fi is too busy.
 Finding one item also gives away the height of the desk, which helps to find the others on it.
 
 If it settles on the wrong thing, close QRTracker and place the cutout by hand.

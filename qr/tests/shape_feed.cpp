@@ -1,4 +1,5 @@
 // Pretend Quest for the shape search: writes a test model, then sends pictures of it on a cluttered desk to QRTracker.
+// TWO=1: from two cameras, 64 mm apart.
 // shape_feed model <file.eqp>            shape_feed send x y z yaw count [new x] [absent]
 #define SHAPE_NO_MAIN
 #include "shape_sim.cpp"
@@ -18,9 +19,9 @@ int main(int n, char** a) {
     for (int i = 0; i < count; ++i) {
         hello(); rng.seed(3); V3 p = pos; if (i >= count / 2) p.x = x2; V3 d{ p.x-T.x, p.y-T.y, p.z-T.z }, t = W * d, plane = t + V3{ W.m[1], W.m[4], W.m[7] } * -.019f; Scene sc; sc.desk = 1; sc.base = 150; if (!absent) { const float lx = getenv("LEAN_X") ? atof(getenv("LEAN_X"))/57.3f : 0, lz = getenv("LEAN_Z") ? atof(getenv("LEAN_Z"))/57.3f : 0; sc.o.push_back({ Mouse(), Turn(Tilt(W, lx, lz), yaw), t, 35, 0 }); }
         V3 mid = W * V3{ -T.x, p.y-T.y, -.6f-T.z }; mid = mid + V3{ W.m[1], W.m[4], W.m[7] } * -.019f; float X[4] = { -.05f, -.22f, .25f, .05f }, Z[4] = { -.22f, .02f, -.05f, .16f }; for (int k = 0; k < 4; ++k) { float h = k ? .03f : .025f; sc.o.push_back({ Box(0,0,0, k ? .07f : .4f, h, k ? .09f : .14f), Turn(W, k*.4f), mid + W * V3{ X[k], h/2, Z[k] }, k == 0 ? 40.f : 60.f*k, k == 0 }); }
-        rng.seed(i + 1); int64_t cap = Ns(); std::vector<uint8_t> px; Render(sc, c, W, plane, px, 2, 3); cap = Ns(); // the picture is "taken" when it is ready
-        char h[76] = "AVIM"; int32_t wh[3] = { 640, 480, 0 }; memcpy(h + 4, wh, 12); memcpy(h + 16, &cap, 8); float th = 3.14159265f + pitch, k[11] = { 435, 435, 320, 240, sinf(th/2), 0, 0, cosf(th/2), T.x, T.y, T.z }; memcpy(h + 32, k, 44); int64_t now = Ns(); memcpy(h + 24, &now, 8);
-        if (send(s, h, 76, MSG_NOSIGNAL) < 0 || send(s, px.data(), px.size(), MSG_NOSIGNAL) < 0) break; if (i == 0) { FILE* f = fopen("camera.pgm", "wb"); fprintf(f, "P5 640 480 255\n"); fwrite(px.data(), 1, px.size(), f); fclose(f); } usleep(150000);
+        rng.seed(i + 1); int64_t cap = Ns(); std::vector<uint8_t> px; Render(sc, c, W, plane, px, 2, 3); std::vector<uint8_t> px2; const float base = .064f; if (getenv("TWO")) { Scene s2 = sc; for (auto& o : s2.o) o.t.x -= base; rng.seed(i + 1); V3 pl = plane; pl.x -= base; Render(s2, c, W, pl, px2, 2, 3); } cap = Ns(); // the picture is "taken" when it is ready
+        char h[76] = "AVIM"; if (!px2.empty()) h[2] = 'L'; int32_t wh[3] = { 640, 480, 0 }; memcpy(h + 4, wh, 12); memcpy(h + 16, &cap, 8); float th = 3.14159265f + pitch, k[11] = { 435, 435, 320, 240, sinf(th/2), 0, 0, cosf(th/2), T.x, T.y, T.z }; memcpy(h + 32, k, 44); int64_t now = Ns(); memcpy(h + 24, &now, 8);
+        if (send(s, h, 76, MSG_NOSIGNAL) < 0 || send(s, px.data(), px.size(), MSG_NOSIGNAL) < 0) break; if (!px2.empty()) { h[2] = 'I'; float x2 = T.x + base; memcpy(h + 64, &x2, 4); if (send(s, h, 76, MSG_NOSIGNAL) < 0 || send(s, px2.data(), px2.size(), MSG_NOSIGNAL) < 0) break; } if (i == 0) { FILE* f = fopen("camera.pgm", "wb"); fprintf(f, "P5 640 480 255\n"); fwrite(px.data(), 1, px.size(), f); fclose(f); } usleep(150000);
     }
     close(s);
 }
