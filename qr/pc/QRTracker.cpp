@@ -63,7 +63,7 @@ static void Quick() {
 #endif
 }
 static int Stop(const char* s) { Say("\n%s\nPress Enter to close.\n", s); getchar(); return 1; }
-static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FILE* g_live = nullptr; static std::atomic<int> g_shapes{ 0 }; static std::atomic<double> g_lastPic{ -99 }; static double g_shapeSeen[8]; static std::atomic<uint32_t> g_quest{ 0 }; static std::atomic<int> g_save{ 0 }; static std::atomic<double> g_noHead{ -99 }, g_clock{ 1e300 }, g_delay{ 0 }; static std::atomic<bool> g_two{ false }; static std::atomic<int> g_pics{ 0 }, g_latePics{ 0 }; static float g_shapeBest[8];
+static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FILE* g_live = nullptr; static std::atomic<int> g_shapes{ 0 }; static std::atomic<double> g_lastPic{ -99 }; static double g_shapeSeen[8]; static std::atomic<uint32_t> g_quest{ 0 }; static std::atomic<int> g_save{ 0 }; static std::atomic<double> g_noHead{ -99 }, g_clock{ 1e300 }, g_delay{ 0 }; static std::atomic<bool> g_two{ false }, g_newApp{ false }; static std::atomic<int> g_pics{ 0 }, g_latePics{ 0 }; static float g_shapeBest[8];
 static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); fwrite(&L, sizeof L, 1, g_live); fflush(g_live); } // with g_lock held
 struct HeadAt { double t; float p[3]; Q q; };
 static HeadAt Between(const HeadAt& a, const HeadAt& b, double t) { double k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0, s = a.q.x*b.q.x + a.q.y*b.q.y + a.q.z*b.q.z + a.q.w*b.q.w < 0 ? -k : k; HeadAt o; o.t = t; for (int i = 0; i < 3; ++i) o.p[i] = float(a.p[i] + k*(b.p[i] - a.p[i]));
@@ -174,7 +174,7 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
         if (connect(s, (sockaddr*)&to, sizeof to)) { if (!said) Say("Can't fetch pictures from the Quest. It needs app version 0.3 or newer: run Install Quest app.bat again.\n"); said = true; closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
         std::deque<std::pair<double, double>> off; bool first = true;
         for (;;) {
-            Shot h, h2; std::vector<uint8_t> px2; int got = ReadPicture(s, h, px); if (!got) break; const bool pair = h.magic[2] == 'L'; if (pair) { const int k = ReadPicture(s, h2, px2); if (!k) break; got = std::min(got, k); } if (got < 2) continue; // 2: fine, 1: spoiled
+            Shot h, h2; std::vector<uint8_t> px2; int got = ReadPicture(s, h, px); if (!got) break; const bool pair = h.magic[2] == 'L'; if (pair) { const int k = ReadPicture(s, h2, px2); if (!k) break; got = std::min(got, k); } if (got < 2) continue; g_two = pair; // 2: fine, 1: spoiled
             if (first) { first = false; Say("Camera: f %.1f %.1f, centre %.1f %.1f, turn %.4f %.4f %.4f %.4f, place %.4f %.4f %.4f\n", h.fx, h.fy, h.cx, h.cy, h.q[0], h.q[1], h.q[2], h.q[3], h.t[0], h.t[1], h.t[2]); said = false; Say("Pictures are arriving (%d x %d).\n", h.w, h.h); }
             if (g_save > 0) SavePicture(h.w, h.h, px);
             double now = Now(); g_lastPic = now; off.push_back({ now, now - h.sent * 1e-9 }); while (now - off.front().first > 30) off.pop_front(); double o = 1e300; for (auto& e : off) o = std::min(o, e.second); o = std::min(o, g_clock.load()); /* a big picture takes a while to arrive, the small messages don't: they tell the clocks' difference */ double when = h.cap * 1e-9 + o; ++g_pics; g_delay = now - when;
@@ -183,7 +183,7 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
             auto headAt = [&](double when) { HeadAt H{}; for (int tries = 0; tries < 12 && !H.t; ++tries) { // the head's pose just before and just after the picture; in a slow game the latter takes a moment
                 if (tries) std::this_thread::sleep_for(std::chrono::milliseconds(15)); std::lock_guard<std::mutex> k(hl); const HeadAt *a = nullptr, *b = nullptr; for (auto& e : heads) { if (e.t <= when) a = &e; else { b = &e; break; } }
                 if (a && when - a->t > .25) break; if (b && b->t - when > .25) break; if (a && b) H = Between(*a, *b, when); } return H; };
-            const HeadAt H = headAt(when); if (!H.t) { g_noHead = now; continue; } auto view = MakeView(h, px, H, when); if (!view) continue; HeadAt Hr{}; if (pair) { Hr = fabs(when2 - when) < .003 ? H : headAt(when2); if (Hr.t) view->other = MakeView(h2, px2, Hr, when2); } View& v = *view; g_two = view->other != nullptr;
+            const HeadAt H = headAt(when); if (!H.t) { g_noHead = now; continue; } auto view = MakeView(h, px, H, when); if (!view) continue; HeadAt Hr{}; if (pair) { Hr = fabs(when2 - when) < .003 ? H : headAt(when2); if (Hr.t) view->other = MakeView(h2, px2, Hr, when2); } View& v = *view;
             static double nextShot = 0; static int shotNo = 0; if (g_debug && now > nextShot) { // everything needed to repeat the search later
                 nextShot = now + 4; const std::string n = "/shot_" + std::to_string(shotNo++ % 15); SaveShot((n + ".bin").c_str(), h, H, px); if (view->other) SaveShot((n + "_r.bin").c_str(), h2, Hr, px2); }
             auto found = [&](int i, const View& v, const stl::Pose& p, float score) { // keep it, and tell Alpha Views
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     for (;;) {
         sockaddr_in r{}; socklen rl = sizeof r; int n = (int)recvfrom(s, b, sizeof b - 1, 0, (sockaddr*)&r, &rl); double now = Now(); if (now > nextCount) { nextCount = now + 3; CountShapes(false); }
         if (n > 0) {
-            b[n] = 0; char* p = b; if (!strncmp(p, "AVQR2 ", 6)) { static std::string was; if (was != p + 6) { was = p + 6; Say("Quest: %s\n", p + 6); } continue; } if (strncmp(p, "AVQR1 ", 6)) continue; p += 6;
+            b[n] = 0; char* p = b; if (!strncmp(p, "AVQR2 ", 6)) { g_newApp = true; static std::string was; if (was != p + 6) { was = p + 6; Say("Quest: %s\n", p + 6); } continue; } if (strncmp(p, "AVQR1 ", 6)) continue; p += 6;
             long long seq = strtoll(p, &p, 10), cap = strtoll(p, &p, 10), sent = strtoll(p, &p, 10);
             double v[7]; for (double& x : v) x = strtod(p, &p); int k = (int)strtol(p, &p, 10);
             if (k < 0 || k > 8 || cap <= 0 || sent < cap || sent - cap > 2000000000LL) continue;
@@ -267,6 +267,6 @@ int main(int argc, char** argv) {
             if (g_shapes > 0) { std::lock_guard<std::mutex> hold(g_lock); Say("   Shapes found:"); bool any = false; for (int i = 0; i < 8; ++i) if (now - g_shapeSeen[i] < 3) { any = true; Say(" %d (%.2f)", i + 1, g_shapeBest[i]); } if (!any) Say(now - g_lastPic > 5 ? " no pictures yet" : now - g_noHead < 3 ? " waiting: start the test scene or MSFS in VR" : " none"); }
             else Say("   No models to find by shape");
             if (g_shapes > 0) { static double t0 = 0; const int n = g_pics.exchange(0), z = g_latePics.exchange(0); if (n) Say("   (%.1f pictures a second, %.2f s old, %s%s)", n / std::max(.5, now - t0), g_delay.load(), g_two ? "both cameras" : "one camera", z ? ", some too late" : ""); t0 = now; }
-            Say("\n"); static double nextBoth = 0; if (now > nextBoth) { nextBoth = now + 20; if (g_bothN) Say("Two cameras: %d fits, %.1f mm from one camera's on average, %d didn't agree.\n", g_bothN, 1000*g_bothOff/g_bothN, g_bothBad); g_bothN = g_bothBad = 0; g_bothOff = 0; } }
+            Say("\n"); static int old = 0; if (g_shapes > 0 && !g_newApp && now - g_lastPic < 3 && ++old % 15 == 8) Say("*** The Quest runs an old version of the app, with one camera. Connect it by USB, run Install Quest app.bat, then press Start tracking again. ***\n"); static double nextBoth = 0; if (now > nextBoth) { nextBoth = now + 20; if (g_bothN) Say("Two cameras: %d fits, %.1f mm from one camera's on average, %d didn't agree.\n", g_bothN, 1000*g_bothOff/g_bothN, g_bothBad); g_bothN = g_bothBad = 0; g_bothOff = 0; } }
     }
 }
