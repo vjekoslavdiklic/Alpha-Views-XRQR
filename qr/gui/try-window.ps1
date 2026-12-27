@@ -3,6 +3,7 @@
 param([string]$Kit, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
 $Kit = (Resolve-Path $Kit).Path; New-Item -ItemType Directory -Force $Out | Out-Null
 $exe = Join-Path $Kit 'Equipment Tracker.exe'; $data = "$env:LOCALAPPDATA\AlphaViewsXR"
 New-Item -ItemType Directory -Force $data | Out-Null
@@ -15,7 +16,7 @@ function Win { $A::RootElement.FindFirst('Children', (New-Object System.Windows.
 function Press($name) {
     $b = (Win).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name)))
     if (-not $b) { Check "button '$name'" $false; return }
-    $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 4 }
+    [void][W.U]::PostMessage([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 4 } # BM_CLICK
 function Has($text) { [bool]((Win).FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "*$text*" }) }
 function Shot($n) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save((Join-Path (Resolve-Path $Out) "$n.png")) }
 Shot 1; Check 'asks for the cutouts first' (Has 'Step 1 of 7')
