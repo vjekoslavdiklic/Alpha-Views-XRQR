@@ -6,7 +6,7 @@ public class TrackService extends Service {
     static volatile String status = "Stopped."; static volatile boolean running;
     static final int PORT = 47991;
     private HandlerThread thread; private Handler h; private CameraDevice dev; private CameraCaptureSession ses; private ImageReader rd; private PowerManager.WakeLock lock;
-    private volatile boolean stop; private double fx, fy, cx, cy; private float[] q, t; private byte[] px; private long next, seq, frames, lastNote; private double ms; private int retries; private volatile boolean wantPics; private volatile byte[] shot; private final Object shotLock = new Object(); private long nextShot; private volatile long lastShot, sentPics; private volatile String picNote = "";
+    private volatile boolean stop; private double fx, fy, cx, cy; private float[] q, t; private byte[] px; private long next, seq, frames, lastNote; private double ms; private int retries; private volatile boolean wantPics, jpeg; private volatile byte[] shot; private final Object shotLock = new Object(); private long nextShot; private volatile long lastShot, sentPics; private volatile String picNote = "";
     private DatagramSocket sock; private volatile InetAddress pc; private volatile long pcSeen; private String fixed = ""; private String seen = "none yet";
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i, int f, int id) { return START_NOT_STICKY; }
@@ -79,7 +79,7 @@ public class TrackService extends Service {
             ByteBuffer b = y.getBuffer(); int base = b.position(); if (px == null || px.length != w * ht) px = new byte[w * ht];
             for (int i = 0; i < ht; i++) { b.position(base + i * y.getRowStride()); b.get(px, i * w, w); }
             long cap = im.getTimestamp(), real = SystemClock.elapsedRealtimeNanos(), mono = System.nanoTime(); boolean useMono = Math.abs(mono - cap) < Math.abs(real - cap);
-            if (wantPics && now >= nextShot) { nextShot = now + 300; offer(w, ht, cap, useMono); }
+            if (wantPics && now >= nextShot) { nextShot = now + (jpeg ? 180 : 300); offer(w, ht, cap, useMono); }
             List<QrPose.Tag> f = QrPose.find(px, w, ht, fx, fy, cx, cy);
             long done = SystemClock.elapsedRealtime(); ms = ms * .8 + (done - now) * .2; frames++; retries = 0;
             next = now + Math.max(f.isEmpty() ? 220 : 130, 2 * (done - now)); // busy a third of the time at most, to save the battery
@@ -99,7 +99,13 @@ public class TrackService extends Service {
         o.put("AVIM".getBytes()).putInt(W).putInt(H).putInt(0).putLong(cap).putLong(mono ? 1 : 0).putFloat((float) (fx / 2)).putFloat((float) (fy / 2)).putFloat((float) (cx / 2)).putFloat((float) (cy / 2));
         for (float v : q) o.putFloat(v); for (float v : t) o.putFloat(v);
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int i = 2 * (y * w + x); o.put((byte) (((px[i] & 255) + (px[i + 1] & 255) + (px[i + w] & 255) + (px[i + w + 1] & 255) + 2) >> 2)); }
-        synchronized (shotLock) { shot = o.array(); shotLock.notify(); }
+        byte[] out = o.array();
+        if (jpeg) { // about a tenth of the size: Virtual Desktop needs the Wi-Fi too
+            byte[] yuv = new byte[W * H + (W + 1) / 2 * ((H + 1) / 2) * 2]; System.arraycopy(out, 76, yuv, 0, W * H); Arrays.fill(yuv, W * H, yuv.length, (byte) 128);
+            java.io.ByteArrayOutputStream z = new java.io.ByteArrayOutputStream(120000); z.write(out, 0, 76);
+            if (new YuvImage(yuv, ImageFormat.NV21, W, H, null).compressToJpeg(new Rect(0, 0, W, H), 90, z)) { out = z.toByteArray(); out[3] = 'J'; ByteBuffer.wrap(out).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(12, out.length - 76); }
+        }
+        synchronized (shotLock) { shot = out; shotLock.notify(); }
     }
     /** The PC connects to us for the pictures (a PC's firewall often blocks the other way round). Only the PC running QRTracker gets them. */
     private void pictures() {
@@ -130,7 +136,7 @@ public class TrackService extends Service {
     }
     private void listen() {
         byte[] b = new byte[64];
-        while (!stop) try { DatagramPacket p = new DatagramPacket(b, b.length); sock.receive(p); if (new String(b, 0, p.getLength(), "US-ASCII").startsWith("AVQR1-PC")) { wantPics = p.getLength() > 9; pc = p.getAddress(); pcSeen = SystemClock.elapsedRealtime(); } }
+        while (!stop) try { DatagramPacket p = new DatagramPacket(b, b.length); sock.receive(p); String m = new String(b, 0, p.getLength(), "US-ASCII"); if (m.startsWith("AVQR1-PC")) { wantPics = p.getLength() > 9; jpeg = m.contains("JPG"); pc = p.getAddress(); pcSeen = SystemClock.elapsedRealtime(); } }
         catch (SocketTimeoutException e) { } catch (Exception e) { if (!stop) SystemClock.sleep(500); }
     }
     private void close() { try { if (ses != null) ses.close(); } catch (Exception e) { } if (dev != null) dev.close(); if (rd != null) rd.close(); ses = null; dev = null; rd = null; }

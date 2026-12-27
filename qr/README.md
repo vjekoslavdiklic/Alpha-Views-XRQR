@@ -31,6 +31,13 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 
 ## Finding items by shape
 
+In short: `SearchAt` looks at one desk height at a time (first the one where another item stands), `Search` at any height, and `pc/places.h` keeps
+every possible place, looks at each again in every new picture and accepts the one that fits from several sides. One picture alone fools the
+search on a dim, cluttered desk: with real pictures the joystick's right place was in the list nearly always, but first in the list only about half the time.
+Shapes on lit screens are ignored: the test scene's mirror window shows our own mouse-shaped cutout. Pictures travel as JPEG (magic `AVIJ`, about
+60 kB), because Virtual Desktop needs the Wi-Fi too; the clocks are compared with the small UDP messages, not with the big pictures.
+
+
 `pc/stl_match.h`: the model's outline, drawn for 30 turns and about 12 distances, is slid over the picture's edges (oriented chamfer
 matching), about 800 candidates get a rough fit, the best 64 a full one, and the result is scored. "Up" comes from the headset (`qr_head.bin`, written by the
 layer), so place and turn are searched for something standing level, then the same for leaning about 16 and 29 degrees, in turns (`qr/tests/tilt_sim.cpp`). The app sends 640-wide grey pictures over TCP port 47991, only while QRTracker asks.

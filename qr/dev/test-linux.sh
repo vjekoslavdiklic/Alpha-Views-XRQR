@@ -30,8 +30,8 @@ g++ -std=c++17 -O3 -w "$R/qr/tests/shape_feed.cpp" -o "$T/feed" -lpthread
 shape() { # name, extra arguments for the feeder
     local D=$T/$1; mkdir -p "$D/data"; echo '1.0 0 0 0 1 1' > "$D/data/settings.cfg"; echo '0 1' > "$D/data/windows_AVXR_Harness.cfg"; "$T/feed" model "$D/data/placed_1.eqp"
     ALPHA_VIEWS_DIR=$D/data "$T/qrtracker" > "$D/tracker.txt" & local P=$!; sleep 1
-    (cd "$D"; "$T/feed" send -0.06 -0.36 -0.52 0.3 36 ${@:2}) & local J=$!
-    (cd "$D"; ALPHA_VIEWS_DIR=$D/data HARNESS_NODEPTH=1 "$B/xr_harness" "$B/libXR_APILAYER_GMO_alpha_views_xr.so" vulkan out.png ${SHAPE_FRAMES:-900} > harness.txt)
+    (cd "$D"; "$T/feed" send -0.06 -0.36 -0.52 0.3 90 ${@:2}) & local J=$!
+    (cd "$D"; ALPHA_VIEWS_DIR=$D/data HARNESS_NODEPTH=1 "$B/xr_harness" "$B/libXR_APILAYER_GMO_alpha_views_xr.so" vulkan out.png ${SHAPE_FRAMES:-2000} > harness.txt)
     kill $J $P 2>/dev/null || true; wait $J $P 2>/dev/null || true; grep 'Shape' "$D/data/log.txt" || true
 }
 shape shape_moved 0.17

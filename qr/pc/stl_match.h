@@ -5,6 +5,7 @@
 // 3. The result is scored; a weak or ambiguous one is refused.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,7 @@
 namespace stl {
 struct V3 { float x, y, z; };
 static inline V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
+static inline V3 operator-(V3 a, V3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 static inline V3 operator*(V3 a, float s) { return { a.x * s, a.y * s, a.z * s }; }
 struct M3 { float m[9]; V3 operator*(V3 v) const { return { m[0]*v.x + m[1]*v.y + m[2]*v.z, m[3]*v.x + m[4]*v.y + m[5]*v.z, m[6]*v.x + m[7]*v.y + m[8]*v.z }; } };
 struct Cam { int w, h; float f, cx, cy; };                 // picture: x right, y down, z forward
@@ -61,7 +63,9 @@ static bool Outline(const Mesh& me, const Cam& c, const M3& W, const Pose& p, in
         float nx = ty, ny = -tx, X = (ax[k+hs+1] - ax[k-hs]) * m, Y = (ay[k+hs+1] - ay[k-hs]) * m; out.push_back({ (X + .5f - 2)*is + x0, (Y + .5f - 2)*is + y0, nx, ny }); }
     return (int)out.size() > n * 3 / 4;
 }
-struct Grey { int w = 0, h = 0; std::vector<float> v; float at(float x, float y) const { x -= .5f; y -= .5f; int i = (int)floorf(x), j = (int)floorf(y); if (i < 0 || j < 0 || i >= w-1 || j >= h-1) return NAN; float a = x-i, b = y-j; const float* p = &v[size_t(j)*w+i]; return (1-b)*((1-a)*p[0]+a*p[1]) + b*((1-a)*p[w]+a*p[w+1]); } };
+struct Grey { int w = 0, h = 0; std::vector<float> v; float glare = 999; float at(float x, float y) const { x -= .5f; y -= .5f; int i = (int)floorf(x), j = (int)floorf(y); if (i < 0 || j < 0 || i >= w-1 || j >= h-1) return NAN; float a = x-i, b = y-j; const float* p = &v[size_t(j)*w+i]; return (1-b)*((1-a)*p[0]+a*p[1]) + b*((1-a)*p[w]+a*p[w+1]); } };
+// In a dim room, a lit screen is far brighter than anything else. What it shows isn't really there (it may even be our own cutout, in a mirror window).
+static void SetGlare(Grey& g) { if (g.v.empty()) return; std::vector<float> s; for (size_t i = 0; i < g.v.size(); i += 37) s.push_back(g.v[i]); std::nth_element(s.begin(), s.begin() + s.size()/2, s.end()); const float m = s[s.size()/2]; g.glare = m < 90 ? std::max(170.f, 2.5f*m) : 999; }
 static Grey Blur(const Grey& a) { Grey t = a, o = a; for (int y = 0; y < a.h; ++y) for (int x = 1; x < a.w-1; ++x) t.v[y*a.w+x] = .25f*a.v[y*a.w+x-1] + .5f*a.v[y*a.w+x] + .25f*a.v[y*a.w+x+1]; o = t; for (int y = 1; y < a.h-1; ++y) for (int x = 0; x < a.w; ++x) o.v[y*a.w+x] = .25f*t.v[(y-1)*a.w+x] + .5f*t.v[y*a.w+x] + .25f*t.v[(y+1)*a.w+x]; return o; }
 static Grey Half(const Grey& a) { Grey o; o.w = a.w/2; o.h = a.h/2; o.v.resize(o.w*o.h); for (int y = 0; y < o.h; ++y) for (int x = 0; x < o.w; ++x) { const float* p = &a.v[2*y*a.w + 2*x]; o.v[y*o.w+x] = (p[0]+p[1]+p[a.w]+p[a.w+1])/4; } return o; }
 
@@ -101,7 +105,7 @@ struct Near { std::vector<float> x, y, nx, ny; void Set(const std::vector<Pt>& T
     float Get(const Pt& a, float most) const { const int n = (int)x.size(); static thread_local std::vector<float> d; d.resize(n + 8); float* D = d.data(); const float *X = x.data(), *Y = y.data(), *U = nx.data(), *V = ny.data(); const float ax = a.x, ay = a.y, bx = a.nx, by = a.ny;
         for (int i = 0; i < n; ++i) { float ux = X[i]-ax, uy = Y[i]-ay, dd = ux*ux + uy*uy, c = U[i]*bx + V[i]*by; D[i] = c > .6f ? dd : 1e9f; }
         float bd = most; int at = -1; for (int i = 0; i < n; ++i) if (D[i] < bd) bd = D[i], at = i; return at < 0 ? 0 : (X[at]-ax)*bx + (Y[at]-ay)*by; } };
-struct Fit { Pose p; float score = 0, in = 0, con = 0, full = 1; };
+struct Fit { Pose p; float score = 0, in = 0, con = 0, full = 1, lit = 0; }; // lit: how much of the outline is on something glaring, like a screen
 // How much of its hull the outline fills: about 0.95 for a mouse, 0.6 for a joystick. A shape with character can't be mistaken for a
 // box or a shadow, so there the outline itself is enough, and it may be dark in one place and light in another.
 static float Fullness(const std::vector<Pt>& P) {
@@ -113,16 +117,16 @@ static float Fullness(const std::vector<Pt>& P) {
 static bool Score(const Mesh& me, const Cam& c, const M3& W, const Grey& g, Pose p, Fit& o) {
     std::vector<Pt> P;
     if (!Outline(me, c, W, p, 120, P)) return false;
-    int in = 0, cnt = 0; float con = 0; double si = 0, so = 0, si2 = 0, so2 = 0; int k = 0, pos = 0;
+    int in = 0, cnt = 0, lit = 0; float con = 0; double si = 0, so = 0, si2 = 0, so2 = 0; int k = 0, pos = 0;
     for (const Pt& a : P) {
         float best = 0, off = 9, sg = 0, v_[64]; const int nv = Along(g, a, 3, v_); for (int i = 0; i < nv; ++i) { const float s = -3 + .5f*i, l = v_[i], r = v_[i+4]; if (!(l >= 0) || !(r >= 0)) continue; float q = (r-l)/(12+(r+l)/2); if (fabsf(q) > best) { best = fabsf(q); off = s; sg = q; } }
-        float u = g.at(a.x - a.nx*5, a.y - a.ny*5), v = g.at(a.x + a.nx*5, a.y + a.ny*5); if (!(u >= 0) || !(v >= 0)) continue; ++cnt; u = logf(12+u); v = logf(12+v); si += u; so += v; si2 += u*u; so2 += v*v; ++k;
+        float u = g.at(a.x - a.nx*5, a.y - a.ny*5), v = g.at(a.x + a.nx*5, a.y + a.ny*5); if (!(u >= 0) || !(v >= 0)) continue; ++cnt; lit += std::max(u, v) > g.glare; u = logf(12+u); v = logf(12+v); si += u; so += v; si2 += u*u; so2 += v*v; ++k;
         if (best > .10f && fabsf(off) <= 1.5f) { ++in; con += std::min(best, .6f); pos += sg > 0; }
     }
     if (cnt < 90) return false;
     double mi = si/k, mo = so/k, sd = sqrt(std::max(1e-6, (si2/k - mi*mi + so2/k - mo*mo)/2)); float sep = float(std::min(2.5, fabs(mi-mo)/(sd+.08)))/2.5f;
     float pol = in ? fabsf(2.f*pos/in - 1) : 0; // one side brighter all the way round
-    o.p = p; o.in = float(in)/cnt; o.con = con/std::max(1, in); o.score = o.in * (.40f + .30f*sep + .30f*pol);
+    o.lit = float(lit)/cnt; o.p = p; o.in = float(in)/cnt; o.con = con/std::max(1, in); o.score = o.in * (.40f + .30f*sep + .30f*pol);
     o.full = Fullness(P); if (o.full < .78f) o.score = std::max(o.score, o.in * (.80f + .20f*(.5f*sep + .5f*pol))); // a telling outline counts by itself
     return true;
 }
@@ -185,7 +189,7 @@ static Mesh MakeMesh(std::vector<V3> v) { Mesh m; m.v = std::move(v);
 // px: grey picture, about 640 wide. W: room -> camera rotation (only "up" matters). near / far: metres to search.
 static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float near_ = .25f, float far_ = .85f, int threads = 0, int ring = 0) {
     // ring 0: standing level (up to about 10 degrees off). 1 and 2: leaning about 16 and 29 degrees, in eight directions.
-    Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); Grey half = Half(Blur(g)); Edges E = FindEdges(half); Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
+    Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); SetGlare(g); Grey half = Half(Blur(g)); Edges E = FindEdges(half); Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
     if (me.r > .1f) { far_ = std::max(far_, std::min(1.3f, me.r * 8)); // big things can be seen from further away, and are often partly out of the picture: go on past its edges
         const int P = 44; for (auto& d : E.dt) { std::vector<uint8_t> o(size_t(E.w+2*P)*(E.h+2*P), 15); for (int y = 0; y < E.h; ++y) for (int x = 0; x < E.w; ++x) { bool rim = x < 3 || y < 3 || x >= E.w-3 || y >= E.h-3; if (!rim) o[size_t(y+P)*(E.w+2*P)+x+P] = d[size_t(y)*E.w+x]; } d.swap(o); }
         hc.w += 2*P; hc.h += 2*P; hc.cx += P; hc.cy += P; }
@@ -221,9 +225,52 @@ static Found Search(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W
     std::vector<Fit> F(keep.size()); std::vector<char> good(keep.size(), 0); th.clear();
     for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < keep.size(); i += nt) good[i] = Refine(me, c, W, g, keep[i].p, F[i]); }); for (auto& t : th) t.join();
     { std::vector<int> o; for (size_t i = 0; i < F.size(); ++i) if (good[i]) o.push_back((int)i); std::sort(o.begin(), o.end(), [&](int a, int b) { return F[a].score > F[b].score; }); if (o.size() > 12) o.resize(12); th.clear(); for (int id = 0; id < nt; ++id) th.emplace_back([&, id] { for (size_t i = id; i < o.size(); i += nt) Polish(me, c, W, g, F[o[i]]); }); for (auto& t : th) t.join(); }
-    for (size_t i = 0; i < F.size(); ++i) if (good[i] && (F[i].p.t.z > far_*1.06f || F[i].p.t.z < near_*.85f)) good[i] = 0; // slid out of reach
+    for (size_t i = 0; i < F.size(); ++i) if (good[i] && (F[i].lit > .3f || F[i].p.t.z > far_*1.06f || F[i].p.t.z < near_*.85f)) good[i] = 0; // slid out of reach
     Found o; int bi = -1; for (size_t i = 0; i < F.size(); ++i) if (good[i] && (bi < 0 || F[i].score > F[bi].score)) bi = (int)i; if (bi < 0) return o;
     for (size_t i = 0; i < F.size(); ++i) if (good[i] && Differ(F[i].p, F[bi].p) > .06f) o.second = std::max(o.second, F[i].score);
     o.p = F[bi].p; o.score = F[bi].score; o.inliers = F[bi].in; o.contrast = F[bi].con; o.ok = true; std::vector<Pt> P; if (Outline(me, c, W, o.p, 240, P)) o.full = Fullness(P); return o;
+}
+// How clearly brightness changes across each direction, per half-size pixel, 0 to 255; [b] plain yes or no, [BINS+b] by strength and less what is usual around there.
+// Unlike FindEdges this keeps weak edges beside strong ones: a dark item in front of clutter.
+struct Clear { int w = 0, h = 0; std::vector<uint8_t> m[2*BINS]; };
+static Clear FindClear(const Grey& half, int threads) {
+    Clear C; const int w = C.w = half.w, h = C.h = half.h; std::vector<std::thread> th; std::atomic<int> job{ 0 };
+    for (int id = 0; id < threads; ++id) th.emplace_back([&] { for (int b; (b = job++) < BINS;) {
+        const float an = b*3.14159265f/BINS, nx = cosf(an), ny = sinf(an); std::vector<float> q(size_t(w)*h, 0), m(size_t(w)*h, 0);
+        const int ix = (int)floorf(nx), iy = (int)floorf(ny), jx = (int)floorf(-nx), jy = (int)floorf(-ny); const float u = nx-ix, v = ny-iy, r = -nx-jx, t = -ny-jy; const float* G = half.v.data();
+        auto mix = [&](const float* p, float a, float b) { return (1-b)*((1-a)*p[0]+a*p[1]) + b*((1-a)*p[w]+a*p[w+1]); };
+        for (int y = 3; y < h-3; ++y) for (int x = 3; x < w-3; ++x) { float A = mix(G+size_t(y+iy)*w+x+ix, u, v), B = mix(G+size_t(y+jy)*w+x+jx, r, t); q[size_t(y)*w+x] = fabsf(A-B)/(12+(A+B)/2); }
+        int d[5]; for (int k = -2; k <= 2; ++k) d[k+2] = (int)lroundf(ny*k)*w + (int)lroundf(nx*k);
+        for (int y = 3; y < h-3; ++y) for (int x = 3; x < w-3; ++x) { const float* p = &q[size_t(y)*w+x]; m[size_t(y)*w+x] = std::max({ p[d[0]], p[d[1]], p[d[2]], p[d[3]], p[d[4]] }); }
+        std::vector<float> in(size_t(w+1)*(h+1), 0); for (int y = 0; y < h; ++y) { float c = 0; for (int x = 0; x < w; ++x) { c += std::min(1.f, m[size_t(y)*w+x]*4); in[size_t(y+1)*(w+1)+x+1] = in[size_t(y)*(w+1)+x+1] + c; } }
+        C.m[b].assign(size_t(w)*h, 0); C.m[BINS+b].assign(size_t(w)*h, 0); const int R = 14;
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { const size_t i = size_t(y)*w+x; int x0 = std::max(0, x-R), x1 = std::min(w, x+R+1), y0 = std::max(0, y-R), y1 = std::min(h, y+R+1); float av = (in[size_t(y1)*(w+1)+x1]-in[size_t(y0)*(w+1)+x1]-in[size_t(y1)*(w+1)+x0]+in[size_t(y0)*(w+1)+x0])/((x1-x0)*(y1-y0));
+            C.m[b][i] = m[i] > .10f ? 255 : 0; C.m[BINS+b][i] = uint8_t(255 * (std::min(1.f, m[i]*4) + .8f*(1-av)) / 1.8f); }
+    } }); for (auto& t : th) t.join(); return C;
+}
+// Looks for the item standing level with its lowest point within `slack` of the height `floor` (metres, room; camY: the camera's height in the room).
+// Knowing the height leaves so few places that nearly all of them can be tried properly.
+static std::vector<Fit> SearchAt(const Mesh& me, const uint8_t* px, const Cam& c, const M3& W, float camY, float floor, float slack, int threads, int most = 1200, float near_ = .25f, float far_ = .95f) {
+    Grey g; g.w = c.w; g.h = c.h; g.v.assign(px, px + size_t(c.w)*c.h); SetGlare(g); const Grey half = Half(Blur(g)); const Clear C = FindClear(half, threads); const Cam hc{ half.w, half.h, c.f/2, c.cx/2, c.cy/2 };
+    if (me.r > .1f) far_ = std::max(far_, std::min(1.3f, me.r * 8)); float low = 0; for (const V3& v : me.u) low = std::max(low, -v.y); const V3 up{ W.m[1], W.m[4], W.m[7] }; const float mid = floor + low - camY; // height of the item's middle above the camera
+    struct Cand { Pose p; float a, b; }; std::vector<std::vector<Cand>> part(threads); std::vector<std::thread> th; const int Y = 36, B = 3, w = hc.w, h = hc.h; const float zs = 1.07f; const int nz = (int)ceilf(logf(far_/near_)/logf(zs)); std::atomic<int> next{ 0 };
+    for (int id = 0; id < threads; ++id) th.emplace_back([&, id] { std::vector<Pt> P; std::vector<Cand> top; for (int job; (job = next++) < Y*nz*B;) {
+        const int iy = job % Y, iz = job / Y % nz, ib = job / Y / nz; const float z = near_*powf(zs, iz+.5f), X = (ib+.5f)/B*w; if (fabsf(up.y) < .15f) continue; // looking straight up or down the edge of the desk: heights can't be told
+        auto row = [&](float x, float at) { return ((at - up.x*(x-hc.cx)/hc.f*z - up.z*z) / (up.y*z)) * hc.f + hc.cy; }; // the picture row where that column is at that height
+        Pose p; p.yaw = iy*6.2831853f/Y; const float V = row(X, mid); if (!(V > -h*.3f && V < h*1.3f)) continue; p.t = { (X-hc.cx)/hc.f*z, (V-hc.cy)/hc.f*z, z }; if (!Outline(me, hc, W, p, 80, P)) continue;
+        const int M = (int)P.size(); int dx[96], dy[96], bn[96]; const int N = std::min(M, 96); for (int i = 0; i < N; ++i) { dx[i] = (int)floorf(P[i].x-X); dy[i] = (int)floorf(P[i].y-V); float a = atan2f(P[i].ny, P[i].nx); if (a < 0) a += 3.14159265f; bn[i] = int(a/3.14159265f*BINS+.5f)%BINS; }
+        top.clear(); for (int x = int(ib*w/B); x < (ib+1)*w/B; x += 2) { float r0 = row((float)x, mid-slack), r1 = row((float)x, mid+slack); if (r0 > r1) std::swap(r0, r1); for (int y = std::max(0, (int)r0); y <= std::min(h-1.f, r1+1); y += 2) {
+            int a = 0, b = 0, in = 0; for (int i = 0; i < N; ++i) { const int u = x+dx[i], v = y+dy[i]; if (u < 4 || v < 4 || u >= w-4 || v >= h-4) continue; ++in; const size_t k = size_t(v)*w+u; a += C.m[bn[i]][k]; b += C.m[BINS+bn[i]][k]; } if (in < N*7/10) continue;
+            Cand q; q.p = p; q.p.t = { (x-hc.cx)/hc.f*z, (y-hc.cy)/hc.f*z, z }; q.a = float(a)/in; q.b = float(b)/in; const float s = q.a*.5f + q.b; bool near1 = false; for (auto& t : top) if (fabsf(t.p.t.x-q.p.t.x) < 6*z/hc.f && fabsf(t.p.t.y-q.p.t.y) < 6*z/hc.f) { near1 = true; if (s > t.a*.5f+t.b) t = q; } if (!near1) top.push_back(q); } }
+        std::sort(top.begin(), top.end(), [](const Cand& a, const Cand& b) { return a.a*.5f+a.b > b.a*.5f+b.b; }); if (top.size() > 12) top.resize(12); part[id].insert(part[id].end(), top.begin(), top.end());
+    } }); for (auto& t : th) t.join();
+    std::vector<Cand> all, keep; for (auto& m : part) all.insert(all.end(), m.begin(), m.end());
+    for (int way = 0; way < 2; ++way) { std::sort(all.begin(), all.end(), [&](const Cand& a, const Cand& b) { return way ? a.a > b.a : a.b > b.b; }); for (auto& a : all) { if ((int)keep.size() >= most*(way+1)/2) break; bool same = false; for (auto& k : keep) if (Differ(a.p, k.p) < .03f && fabsf(remainderf(a.p.yaw-k.p.yaw, 6.2831853f)) < .2f) { same = true; break; } if (!same) keep.push_back(a); } }
+    auto each = [&](size_t n, auto f) { std::atomic<size_t> at{ 0 }; th.clear(); for (int id = 0; id < threads; ++id) th.emplace_back([&] { for (size_t i; (i = at++) < n;) f(i); }); for (auto& t : th) t.join(); };
+    auto height = [&](const Pose& p) { return up.x*p.t.x + up.y*p.t.y + up.z*p.t.z - mid; };
+    auto best = [&](std::vector<Fit>& R, std::vector<char>& ok, size_t n, float d) { std::vector<int> o; for (size_t i = 0; i < R.size(); ++i) if (ok[i] && fabsf(height(R[i].p)) < slack + .02f && R[i].p.t.z > near_*.8f && R[i].p.t.z < far_*1.05f && R[i].lit < .3f) o.push_back((int)i); std::sort(o.begin(), o.end(), [&](int a, int b) { return R[a].score > R[b].score; }); std::vector<Fit> F; for (int i : o) { bool same = false; for (auto& q : F) same = same || (Differ(q.p, R[i].p) < d && fabsf(remainderf(q.p.yaw-R[i].p.yaw, 6.2831853f)) < .25f); if (!same) F.push_back(R[i]); if (F.size() >= n) break; } return F; };
+    std::vector<Fit> R(keep.size()); std::vector<char> ok(keep.size(), 0); each(keep.size(), [&](size_t i) { ok[i] = Refine(me, c, W, g, keep[i].p, R[i], 10, 4); }); std::vector<Fit> F = best(R, ok, 48, .02f);
+    R.assign(F.size(), {}); ok.assign(F.size(), 0); each(F.size(), [&](size_t i) { ok[i] = Refine(me, c, W, g, F[i].p, R[i], 7, 8); }); F = best(R, ok, 8, .03f); each(F.size(), [&](size_t i) { Polish(me, c, W, g, F[i]); });
+    std::sort(F.begin(), F.end(), [](const Fit& a, const Fit& b) { return a.score > b.score; }); return F;
 }
 } // namespace stl

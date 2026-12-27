@@ -42,13 +42,16 @@ They are used at once and not saved, unless you press Enter in QRTracker to save
 2. On the PC, run `kit\QR extras\QRTracker.exe`. It should say `Shape 1: ready to look for it`. Allow it on private networks.
 3. In the headset: Library > Unknown Sources > Equipment QR Tracker > **Start tracking**, and allow the camera.
 4. Connect Virtual Desktop and start the test scene or MSFS.
-5. Look at the item from 30 to 75 cm for a second or two. Slow head movement is fine. After that its cutout follows it.
+5. Look at the items from 30 to 100 cm for a few seconds and move your head a little: seeing an item from two sides is what makes it certain. After that its cutout follows it.
 
 QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none`, try more light, a plain
 desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand the right way up in the cutout maker (it lays scans flat by itself), and its
 real size must be right. The item itself may be turned any way and lean up to about 20 degrees; level is found fastest. Take your hand off the item while it looks.
 
 `log.txt` notes every 20 seconds how many finds were used and why others weren't.
+
+The number of pictures a second and their age are shown too. Below 2 a second or older than 1 s means the Wi-Fi is too busy.
+Finding one item also gives away the height of the desk, which helps to find the others on it.
 
 If it settles on the wrong thing, close QRTracker and place the cutout by hand.
 
