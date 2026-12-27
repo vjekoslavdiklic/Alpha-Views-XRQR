@@ -6514,6 +6514,10 @@ static XrResult XRAPI_CALL Hook_xrDestroySession(XrSession session) {
             if (g_stageSpace && nDestroySpace) nDestroySpace(g_stageSpace);
             if (g_qrView && nDestroySpace) nDestroySpace(g_qrView);
             g_qrView = XR_NULL_HANDLE;
+            for (auto& a : g_qrAnchor) {
+                if (a.space && nDestroySpace) nDestroySpace(a.space);
+                a = QrAnchor();
+            }
             g_qrViewTried = false;
             g_stageSpace = XR_NULL_HANDLE;
             g_stageOk = false;

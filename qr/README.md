@@ -29,6 +29,13 @@ Everything meets in `%LOCALAPPDATA%\AlphaViewsXR`.
 - `QrLiveTag` / `QrLive` in `qr_track.h` and `Tag` / `Live` in `QRTracker.cpp` must stay the same.
 - The cutout maker's `PAT` table must match `QrPose.matrix()`.
 
+## Staying on the items
+
+`QrKeepRoom` in `qr_track.h`: pictures from a real session showed the game's coordinates turning 17.5 degrees against the room between two pictures (a recentre).
+The layer watches its own STAGE and LOCAL spaces and the head's pose: a jump that the head didn't make is the game's zero point moving, and all places are carried
+along. QRTracker gets head poses without these moves, so its room never moves. `qr/tests/jump_test.cpp` checks it without any new finds.
+In QRTracker an item followed five times is *sure*: only strong proof, seen from two sides, sends it elsewhere.
+
 ## Finding items by shape
 
 In short: `SearchAt` looks at one desk height at a time (first the one where another item stands), `Search` at any height, and `pc/places.h` keeps

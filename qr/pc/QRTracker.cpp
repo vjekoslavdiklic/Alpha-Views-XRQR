@@ -68,7 +68,8 @@ static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); f
 struct HeadAt { double t; float p[3]; Q q; };
 static HeadAt Between(const HeadAt& a, const HeadAt& b, double t) { double k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0, s = a.q.x*b.q.x + a.q.y*b.q.y + a.q.z*b.q.z + a.q.w*b.q.w < 0 ? -k : k; HeadAt o; o.t = t; for (int i = 0; i < 3; ++i) o.p[i] = float(a.p[i] + k*(b.p[i] - a.p[i]));
     Q q{ (1-k)*a.q.x + s*b.q.x, (1-k)*a.q.y + s*b.q.y, (1-k)*a.q.z + s*b.q.z, (1-k)*a.q.w + s*b.q.w }; double l = sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w); o.q = { q.x/l, q.y/l, q.z/l, q.w/l }; return o; }
-struct Shape { double at = -99, searching = 0; bool on = false; std::shared_ptr<const stl::Mesh> m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; float full = 1, tx = 0, tz = 0; int step = 0; };
+struct Shape { double at = -99, searching = 0; double gone = -1; int follows = 0; // gone: since when its place is in view without it. how often it was followed: after a few, its place is known for sure
+     bool on = false; std::shared_ptr<const stl::Mesh> m; long size = -1; bool have = false; double pos[3], yaw = 0, nextFull = 0; float full = 1, tx = 0, tz = 0; int step = 0; };
 static bool LoadShape(int i, Shape& s, bool tell) { // placed_<i+1>.eqp, simplified. Flat things (desk areas) have no shape to find.
     char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i + 1); FILE* f = fopen((g_dir2 + n).c_str(), "rb"); if (!f) { if (tell && s.size >= 0) Say("Shape %d: model removed.\n", i + 1); s = Shape(); return false; }
     long len = 17; { unsigned char q[4096]; size_t k; while ((k = fread(q, 1, sizeof q, f)) > 0) for (size_t j = 0; j < k; ++j) len = long((unsigned(len) * 31u + q[j]) & 0x7fffffff); } if (len == s.size) { fclose(f); return s.on; } s = Shape(); s.size = len; fseek(f, 0, SEEK_SET); char h[28]; int tri = 0; std::vector<stl::V3> v;
@@ -113,7 +114,8 @@ struct Searcher {
             P.Look(*me, e, threads); stl::Found f; const int s = step[i]++;
             if (s % 3 == 2) { f = stl::Search(*me, w.px.data(), w.c, w.W, .25f, .85f, threads, std::array<int, 4>{ 0, 1, 0, 2 }[s / 3 % 4]); if (f.ok) { stl::Fit a; a.p = f.p; a.score = f.score; a.in = f.inliers; if (f.Sure()) stl::PreferLevel(*me, w.c, w.W, g, a); f.p = a.p; P.Add(*me, e, a); } } // any height, and leaning
             else { const float y = !floors.empty() && s % 3 == 0 ? floors[s / 3 % floors.size()] : e.pos.y - .20f - .05f*((band[i]++ * 5) % BANDS); for (auto& a : stl::SearchAt(*me, w.px.data(), w.c, w.W, e.pos.y, y, .03f, threads)) P.Add(*me, e, a); }
-            float bv = 0, ld = 0; const stl::Place* b = P.Best(floors, low, fl < .78f, band[i] >= BANDS, &bv, &ld); stl::Place o; const char* why = "seen from several sides"; float sc = bv; bool ok = b != nullptr; if (ok) o = *b;
+            float bv = 0, ld = 0; const stl::Place* b = P.Best(floors, low, fl < .78f, band[i] >= BANDS, &bv, &ld); stl::Place o; const char* why = "seen from several sides"; float sc = bv; bool ok = b && b->last == e.when; if (ok) o = *b; // and really seen in this picture
+            else if (b) {}
             else if (f.ok && f.Sure() && u.Proof(*me, w.c, w.W, g, f.p) > -.06f) { o.at = e.toRoom(f.p.t); o.yaw = f.p.yaw; o.tx = f.p.tx; o.tz = f.p.tz; sc = f.score; why = "clear at once"; ok = o.at.y < e.pos.y - .10f; }
             std::lock_guard<std::mutex> k(m); found = ok; at = o; score = sc; full = fl; best = bv; lead = ld; places = (int)P.p.size(); how = why; took = Now() - t; done = true; }
     }
@@ -135,7 +137,7 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
     Shape sh[8]; auto load = [&] { for (int i = 0; i < 8; ++i) LoadShape(i, sh[i], false); }; load();
     std::vector<HeadAt> heads; std::mutex hl; std::atomic<int> world{ 0 }; int inWorld = 0; std::string hp = g_dir2 + "/qr_head.bin";
     if (FILE* f = fopen(hp.c_str(), "ab")) fclose(f);
-    std::thread([&] { Quick(); uint32_t last = 0; FILE* f = nullptr; bool told = false; for (;;) { std::this_thread::sleep_for(std::chrono::milliseconds(8)); if (!f) { f = fopen(hp.c_str(), "rb"); if (f) setvbuf(f, nullptr, _IONBF, 0); continue; } HeadIn h; fseek(f, 0, SEEK_SET); if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "AVQRHD1", 8) || h.seq0 != h.seq1 || h.seq0 == last || fabs(Now() - h.time) > 5) continue; last = h.seq0; if (!told) { told = true; Say("Alpha Views is running.\n"); } std::lock_guard<std::mutex> k(hl); if (!heads.empty() && h.time - heads.back().t > 5) { ++world; heads.clear(); } /* another program: its room has another zero point */ heads.push_back({ h.time, { h.p[0], h.p[1], h.p[2] }, { h.q[0], h.q[1], h.q[2], h.q[3] } }); while (heads.size() > 400) heads.erase(heads.begin()); } }).detach();
+    std::thread([&] { Quick(); uint32_t last = 0; FILE* f = nullptr; bool told = false; for (;;) { std::this_thread::sleep_for(std::chrono::milliseconds(8)); if (!f) { f = fopen(hp.c_str(), "rb"); if (f) setvbuf(f, nullptr, _IONBF, 0); continue; } HeadIn h; fseek(f, 0, SEEK_SET); if (fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, "AVQRHD1", 8) || h.seq0 != h.seq1 || h.seq0 == last || fabs(Now() - h.time) > 5) continue; const bool restarted = h.seq0 < last; last = h.seq0; if (!told) { told = true; Say("Alpha Views is running.\n"); } std::lock_guard<std::mutex> k(hl); if (restarted) { ++world; heads.clear(); } /* another program: its room has another zero point */ heads.push_back({ h.time, { h.p[0], h.p[1], h.p[2] }, { h.q[0], h.q[1], h.q[2], h.q[3] } }); while (heads.size() > 400) heads.erase(heads.begin()); } }).detach();
     std::vector<uint8_t> px; double nextLoad = 0; static Searcher find; std::thread([] { find.Run(); }).detach();
     for (;;) {
         uint32_t ip = g_quest; if (!ip || g_shapes <= 0) { std::this_thread::sleep_for(std::chrono::milliseconds(300)); continue; }
@@ -171,13 +173,16 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
             auto found = [&](int i, const View& v, const stl::Pose& p, float score) { // keep it, and tell Alpha Views
                 Shape& m = sh[i]; double e[3]; v.ToRoom(p, e, m.pos); m.yaw = p.yaw; m.tx = p.tx; m.tz = p.tz; m.have = true;
                 Q q = Mul(v.inv, Mul({ sin(p.tx / 2.), 0, 0, cos(p.tx / 2.) }, Mul({ 0, 0, sin(p.tz / 2.), cos(p.tz / 2.) }, { 0, sin(p.yaw / 2.), 0, cos(p.yaw / 2.) }))); std::lock_guard<std::mutex> k(g_lock); Tag& g = L.tag[8 + i]; g.id = 9 + i; ++g.count; g.time = v.when; g.q[0] = (float)q.x; g.q[1] = (float)q.y; g.q[2] = (float)q.z; g.q[3] = (float)q.w; for (int j = 0; j < 3; ++j) { g.dir[j] = (float)e[j]; g.lens[j] = 0; } g.err = score; g_shapeSeen[i] = Now(); g_shapeBest[i] = score; Publish(); };
-            if (inWorld != world) { inWorld = world; for (auto& m : sh) m.have = false; }
+            if (inWorld != world) { inWorld = world; for (auto& m : sh) m.have = false, m.follows = 0; }
             { std::lock_guard<std::mutex> k(find.m); if (find.busy && find.done) { // a long search has ended
-                const int i = find.item; Shape& m = sh[i]; find.busy = find.done = false; const bool lost = !m.have || now - g_shapeSeen[i] > 1; if (!lost || !m.searching) m.searching = now; m.nextFull = now + (!lost ? 3 : now - m.searching < 40 ? std::max(.1, find.took * .4) : .5 + find.took); // leave the simulator some room
+                const int i = find.item; Shape& m = sh[i]; find.busy = find.done = false; const bool lost = !m.have || now - g_shapeSeen[i] > 1; if (!lost || !m.searching) m.searching = now; m.nextFull = now + (!lost ? 3 : m.follows >= 5 ? 1 + find.took : now - m.searching < 40 ? std::max(.1, find.took * .4) : .5 + find.took); // leave the simulator some room
                 if (m.on && m.m == find.me && find.world == inWorld) { m.full = find.full; double at[3] = { find.at.at.x, find.at.at.y, find.at.at.z }; const stl::V3 now3{ (float)m.pos[0], (float)m.pos[1], (float)m.pos[2] }; const bool other = stl::Apart(find.at.at, now3) > .06f || stl::Turned(find.at.yaw, (float)m.yaw) > .5f;
-                    static double nextSay[8] = {}; if (find.found && (lost || other)) { stl::Pose p; p.t = find.v->ToCamera(at); p.yaw = find.at.yaw; p.tx = find.at.tx; p.tz = find.at.tz; found(i, *find.v, p, find.score); m.at = now; Say("Shape %d FOUND (%s), score %.2f, lead %.2f, %.2f s. In the room: %.2f %.2f %.2f\n", i + 1, find.how, find.score, find.lead, find.took, at[0], at[1], at[2]); }
+                    static double nextSay[8] = {}; // Once an item's place is sure, it stays there: looking away or a hand over it must not send it elsewhere. Only strong proof of a new place moves it.
+                    const bool tell = find.full < .78f, strong = find.how[0] == 's' && find.at.looks.size() >= 2 && find.at.seen >= 5 && find.score >= (tell ? .62f : .80f) && find.lead >= (lost ? .08f : .12f);
+                    const bool gone = lost && m.gone > 0 && now - m.gone > 2 && find.found && (find.how[0] == 's' ? find.at.seen >= 4 && find.score >= (tell ? .58f : .75f) && find.lead >= .07f : find.score >= (tell ? .75f : .90f)); // it isn't where it was, and it is clearly somewhere else
+                    if (find.found && (lost || other) && (m.follows < 5 || !other || strong || gone)) { if (other) m.follows = 0; stl::Pose p; p.t = find.v->ToCamera(at); p.yaw = find.at.yaw; p.tx = find.at.tx; p.tz = find.at.tz; found(i, *find.v, p, find.score); m.at = now; Say("Shape %d FOUND (%s), score %.2f, lead %.2f, %.2f s. In the room: %.2f %.2f %.2f\n", i + 1, find.how, find.score, find.lead, find.took, at[0], at[1], at[2]); }
                     else if (lost && now > nextSay[i]) { nextSay[i] = now + 5; Say("Shape %d: looking, %d possible places, best %.2f, lead %.2f, %.2f s\n", i + 1, find.places, find.best, find.lead, find.took); } if (lost && !find.found) { std::lock_guard<std::mutex> k(g_lock); g_shapeBest[i] = find.best; } } } }
-            stl::Grey grey = ToGrey(v); for (int i = 0; i < 8; ++i) if (sh[i].on && sh[i].have) { stl::Pose p; float score; if (Follow(sh[i], v, grey, p, score)) found(i, v, p, score); }
+            stl::Grey grey = ToGrey(v); for (int i = 0; i < 8; ++i) if (sh[i].on && sh[i].have) { stl::Pose p; float score; if (Follow(sh[i], v, grey, p, score)) { ++sh[i].follows; sh[i].gone = -1; found(i, v, p, score); } else { const stl::V3 a = v.ToCamera(sh[i].pos); const float x = v.c.f*a.x/a.z + v.c.cx, y = v.c.f*a.y/a.z + v.c.cy, e = 40; const bool seen = a.z > .2f && x > e && y > e && x < v.c.w - e && y < v.c.h - e; if (!seen) sh[i].gone = -1; else if (sh[i].gone < 0) sh[i].gone = now; } }
             static int last = -1; { std::lock_guard<std::mutex> k(find.m); if (!find.busy) for (int k = 1; k <= 8; ++k) { int i = (last + k) % 8; Shape& m = sh[i]; if (!m.on || now < m.nextFull) continue; // look for what isn't being followed, in turn; now and then check the others too
                 last = i; find.item = i; find.v = view; find.me = m.m; find.world = inWorld; find.floors.clear(); for (int j = 0; j < 8; ++j) if (sh[j].on && sh[j].have && (j == i || now - g_shapeSeen[j] < 60)) find.floors.push_back(float(sh[j].pos[1]) - stl::Places::Low(*sh[j].m)); find.busy = true; find.cv.notify_one(); break; } }
         }
@@ -196,11 +201,11 @@ int main(int argc, char** argv) {
 #else
     setvbuf(stdout, nullptr, _IOLBF, 0); std::string dir = getenv("ALPHA_VIEWS_DIR"), path = dir + "/qr_live.bin";
 #endif
-    Say("Equipment QR Tracker 0.12\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
+    Say("Equipment QR Tracker 0.13\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
-    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.12%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
+    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.13%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
     memcpy(L.magic, "AVQRLV2", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f); g_live = f; g_dir2 = dir; for (double& v : g_shapeSeen) v = -99;
     int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); } }
     for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); Say("Model found for code %d.\n", i); } }

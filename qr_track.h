@@ -75,7 +75,11 @@ static const char* const kQrTimeExt = "XR_KHR_convert_timespec_time";
 typedef XrResult(XRAPI_PTR* PFN_QrToTime)(XrInstance, const struct timespec*, XrTime*);
 #endif
 static PFN_QrToTime nQrToTime = nullptr;
+// Two spaces of our own that stay with the real room: when the game's zero point moves (it recentres, or uses another space), they show by how much.
+struct QrAnchor { XrSpace space = XR_NULL_HANDLE; bool now = false, had = false; XMFLOAT3 p{}, p0{}; XMFLOAT4 q{ 0, 0, 0, 1 }, q0{ 0, 0, 0, 1 }; }; // its pose in the game's space: this frame, the frame before
+static QrAnchor g_qrAnchor[2]; // STAGE, LOCAL
 static bool QrHeadNow(XrSpace space, QrHead& h) {
+    for (auto& a : g_qrAnchor) a.now = false;
     if (!nQrToTime || !g_session || !nCreateReferenceSpace || !nLocateSpace) return false;
     if (!g_qrViewTried) {
         g_qrViewTried = true;
@@ -83,6 +87,11 @@ static bool QrHeadNow(XrSpace space, QrHead& h) {
         ci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
         ci.poseInReferenceSpace.orientation.w = 1;
         if (XR_FAILED(nCreateReferenceSpace(g_session, &ci, &g_qrView))) g_qrView = XR_NULL_HANDLE;
+        for (int i = 0; i < 2; ++i) {
+            ci.referenceSpaceType = i ? XR_REFERENCE_SPACE_TYPE_LOCAL : XR_REFERENCE_SPACE_TYPE_STAGE;
+            g_qrAnchor[i] = QrAnchor();
+            if (XR_FAILED(nCreateReferenceSpace(g_session, &ci, &g_qrAnchor[i].space))) g_qrAnchor[i].space = XR_NULL_HANDLE;
+        }
     }
     if (g_qrView == XR_NULL_HANDLE) return false;
 #ifdef _WIN32
@@ -101,6 +110,13 @@ static bool QrHeadNow(XrSpace space, QrHead& h) {
     if (XR_FAILED(nQrToTime(g_instance, &c, &xt)) || xt <= 0 || XR_FAILED(nLocateSpace(g_qrView, space, xt, &loc)) ||
         (loc.locationFlags & need) != need)
         return false;
+    for (auto& a : g_qrAnchor) {
+        XrSpaceLocation l{ XR_TYPE_SPACE_LOCATION };
+        if (a.space == XR_NULL_HANDLE || XR_FAILED(nLocateSpace(a.space, space, xt, &l)) || (l.locationFlags & need) != need) continue;
+        a.now = true;
+        a.p = { l.pose.position.x, l.pose.position.y, l.pose.position.z };
+        XMStoreFloat4(&a.q, XMQuaternionNormalize(Q(l.pose.orientation)));
+    }
     h.t = t;
     h.p = { loc.pose.position.x, loc.pose.position.y, loc.pose.position.z };
     XMStoreFloat4(&h.q, XMQuaternionNormalize(Q(loc.pose.orientation)));
@@ -404,6 +420,99 @@ static bool QrHeadAt(double t, QrHead& o) {
     return true;
 }
 static void QrOne(const QrLiveTag& t, double now);
+// ---- Staying with the real room ----
+// The game's zero point can move against the real room: a recentre, or the game starts using another space. The cockpit moves with it, so the game
+// looks right, but the real items don't. Everything of ours is carried over then: new place = old place turned about the vertical by q, plus p.
+struct QrMove { XMVECTOR q = XMQuaternionIdentity(), p = XMVectorZero(); };
+static XMFLOAT4 g_qrTurned{ 0, 0, 0, 1 }; // all moves so far: QRTracker gets head poses without them, so for it the room never moves
+static XMFLOAT3 g_qrMoved{};
+static XMVECTOR QrApply(const QrMove& m, XMVECTOR v) { return XMVector3Rotate(v, m.q) + m.p; }
+static float QrYaw(XMVECTOR q) { return 2 * atan2f(XMVectorGetY(q), XMVectorGetW(q)); }
+static void QrCarry(const QrMove& m, double before, const char* why) { // before: head poses known until then are from the old zero point
+    auto pos = [&](XMFLOAT3& p) { XMStoreFloat3(&p, QrApply(m, XMLoadFloat3(&p))); };
+    auto rot = [&](XMFLOAT4& q) { XMStoreFloat4(&q, XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&q), m.q))); };
+    for (auto& it : g_qr) {
+        pos(it.pos), rot(it.rot), pos(it.candPos), rot(it.candRot), pos(it.win.pos), rot(it.win.rot);
+        if (it.settled) it.unsaved = true;
+    }
+    for (auto& w : g_windows)
+        if (w.qr) pos(w.pos), rot(w.rot);
+    for (auto& h : g_qrHead)
+        if (h.t < before) pos(h.p), rot(h.q);
+    pos(g_qrMoved), rot(g_qrTurned);
+    static int told = 0;
+    if (++told <= 60)
+        Log("The game's zero point moved against the room (%.1f deg, %.0f mm at the head; %s): cutouts carried along.\n", 57.3f * remainderf(QrYaw(m.q), XM_2PI),
+            g_qrHead.empty() ? 0.0f : 1000 * XMVectorGetX(XMVector3Length(QrApply(m, XMLoadFloat3(&g_qrHead.back().p)) - XMLoadFloat3(&g_qrHead.back().p))), why);
+}
+// The move that takes one pose to another. False unless it is only a turn about the vertical and a shift, as recentring is.
+static bool QrBetween(XMVECTOR p0, XMVECTOR q0, XMVECTOR p1, XMVECTOR q1, QrMove& m) {
+    XMVECTOR d = XMQuaternionNormalize(XMQuaternionMultiply(XMQuaternionInverse(q0), q1));
+    const XMVECTOR up = XMVectorSet(0, 1, 0, 0);
+    const float tilt = acosf(std::clamp(XMVectorGetY(XMVector3Rotate(up, d)), -1.0f, 1.0f));
+    m.q = XMQuaternionRotationAxis(up, QrYaw(d));
+    m.p = p1 - XMVector3Rotate(p0, m.q);
+    return tilt < 0.035f;
+}
+// Called with every new head pose, before it joins the others. The real head moves smoothly; a jump is the zero point's.
+static bool QrKeepRoom(const QrHead& h) { // false: wait a frame before using this pose
+    static bool pending = false; // a jump that only the head's pose shows: the next frame tells whether the head really just moved fast
+    static QrMove jump;
+    static double jumpAt = 0;
+    const size_t n = g_qrHead.size();
+    const bool fresh = n < 2 || h.t - g_qrHead[n - 1].t > 0.15;
+    if (n && h.t - g_qrHead[n - 1].t < 1e-4) return true;
+    const XMVECTOR hp = XMLoadFloat3(&h.p), hq = XMLoadFloat4(&h.q);
+    // Where the head would be now if it had gone on as before
+    XMVECTOR ep = hp, eq = hq;
+    float speed = 0, turning = 0;
+    if (n) {
+        const QrHead& a = g_qrHead[n - 1];
+        ep = XMLoadFloat3(&a.p), eq = XMLoadFloat4(&a.q);
+        if (!fresh && !(pending && n < 3)) {
+            const QrHead &b = pending ? g_qrHead[n - 3] : g_qrHead[n - 2], &c = pending ? g_qrHead[n - 2] : a; // the last two before any jump
+            const float k = float(std::min(2.0, (h.t - a.t) / std::max(0.004, c.t - b.t)));
+            const XMVECTOR v = XMLoadFloat3(&c.p) - XMLoadFloat3(&b.p);
+            XMVECTOR w = XMQuaternionMultiply(XMQuaternionInverse(XMLoadFloat4(&b.q)), XMLoadFloat4(&c.q));
+            if (XMVectorGetW(w) < 0) w = -w;
+            ep += v * k;
+            eq = XMQuaternionNormalize(XMQuaternionMultiply(eq, XMQuaternionSlerpV(XMQuaternionIdentity(), w, XMVectorReplicate(std::min(1.0f, k)))));
+            speed = XMVectorGetX(XMVector3Length(v)) * k;
+            turning = 2 * acosf(std::min(1.0f, fabsf(XMVectorGetW(w)))) * k;
+        }
+    }
+    auto miss = [&](XMVECTOR p, XMVECTOR q) { // how far the head is from there, in metres; a degree counts as a centimetre
+        return XMVectorGetX(XMVector3Length(hp - p)) + 0.573f * 2 * acosf(std::min(1.0f, fabsf(XMVectorGetX(XMQuaternionDot(hq, q)))));
+    };
+    // 1. Our own spaces tell exactly how the game's space moved. If they moved instead (the room's zero point), the head goes on smoothly as it is.
+    bool carried = false;
+    for (auto& a : g_qrAnchor) {
+        QrMove m;
+        if (n && !carried && a.now && a.had && QrBetween(XMLoadFloat3(&a.p0), XMLoadFloat4(&a.q0), XMLoadFloat3(&a.p), XMLoadFloat4(&a.q), m)) {
+            const XMVECTOR p = QrApply(m, ep), q = XMQuaternionMultiply(eq, m.q);
+            const float size = XMVectorGetX(XMVector3Length(p - ep)) + 0.573f * fabsf(remainderf(QrYaw(m.q), XM_2PI));
+            if (size > 0.004f && miss(p, q) < miss(ep, eq) - 0.4f * size) {
+                QrCarry(m, 1e300, &a == g_qrAnchor ? "seen by the room's space" : "seen by our own space");
+                carried = true;
+            }
+        }
+    }
+    for (auto& a : g_qrAnchor) a.had = a.now, a.p0 = a.p, a.q0 = a.q;
+    if (carried || fresh || !n) {
+        pending = false;
+        return true;
+    }
+    // 2. Without their help: the head itself jumped
+    if (pending) {
+        pending = false;
+        if (miss(ep, eq) < 0.03f + 0.5f * (speed + 0.573f * turning)) QrCarry(jump, jumpAt, "the head jumped"); // it went on smoothly after the jump
+        return true;
+    }
+    const float m = miss(ep, eq);
+    QrMove j;
+    if (m > 0.05f + 1.5f * (speed + 0.573f * turning) && QrBetween(ep, eq, hp, hq, j)) pending = true, jump = j, jumpAt = h.t;
+    return !pending;
+}
 // Counts for the log: why finds are or aren't used.
 static int g_qrGot[kQrAll], g_qrUsed[kQrAll], g_qrMoving[kQrAll], g_qrLate[kQrAll];
 static void QrSightings(double now) {
@@ -446,6 +555,12 @@ static void QrSightings(double now) {
     static double nextNote = 0;
     if (now > nextNote) {
         nextNote = now + 20;
+        for (int i = 0; i < 2; ++i) { // slow drifts, which QrKeepRoom can't judge: noted when it's different from the last time
+            static float was[2] = { -99, -99 };
+            const QrAnchor& a = g_qrAnchor[i];
+            const float y = 57.3f * remainderf(QrYaw(XMLoadFloat4(&a.q)), XM_2PI), k = y + 100 * (a.p.x + 2 * a.p.y + 3 * a.p.z);
+            if (a.now && fabsf(k - was[i]) > 0.5f) was[i] = k, Log("The room's zero point (%s) in the game's space: %.3f %.3f %.3f, %.1f deg.\n", i ? "seated" : "floor", a.p.x, a.p.y, a.p.z, y);
+        }
         for (int i = 0; i < kQrAll; ++i) {
             if (!g_qrGot[i]) continue;
             static int notes = 0;
@@ -512,7 +627,7 @@ static void QrOne(const QrLiveTag& t, double now) {
         if (it.placed) {
             off(it.pos, it.rot, d, a);
             if (d < (shape ? 0.03f : 0.02f) && a < (shape ? 0.35f : 0.07f) && (!shape || it.good > 0)) { // the same place: average it
-                float s = std::max(0.12f, 1.0f / ++it.good);
+                float s = std::max(d > 0.008f ? 0.12f : 0.05f, 1.0f / ++it.good); // steady when it's still, quicker when it moves
                 XMStoreFloat3(&it.pos, XMVectorLerp(XMLoadFloat3(&it.pos), p, s));
                 XMStoreFloat4(&it.rot, XMQuaternionNormalize(XMQuaternionSlerp(XMLoadFloat4(&it.rot), q, s)));
                 it.haveCand = false;
@@ -625,18 +740,7 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
     }
     bool any = false;
     for (auto& it : g_qr) any = any || it.loaded;
-    // A new world: old places mean nothing there. Some games name another space for a frame now and then: that is not a new world.
-    static double other = -1;
-    if (space == g_qrSpace) other = -1;
-    else if (g_qrSpace != XR_NULL_HANDLE && (other < 0 || now - other < 0.5)) {
-        if (other < 0) other = now;
-        return;
-    }
-    if (space != g_qrSpace) {
-        g_qrSpace = space;
-        g_qrHead.clear();
-        for (int i = 0; i < kQrMax; ++i) g_qr[i].placed = g_qr[i].haveCand = g_qr[i].haveWin = false;
-    }
+    g_qrSpace = space; // another space is no new world: QrKeepRoom carries everything over
     if (any) {
         QrHead h{ now, {}, {} }, real;
         XMStoreFloat3(&h.p, head);
@@ -656,8 +760,17 @@ static void QrUpdate(XrSpace space, XMVECTOR head, XMVECTOR headRot) {
             if (exact != g_qrExact) g_qrHead.clear();
             g_qrExact = exact;
             if (exact) h = real;
-            if (g_qrHead.empty() || h.t > g_qrHead.back().t) g_qrHead.push_back(h);
-            QrTellHead(h);
+            if (g_qrHead.empty() || h.t > g_qrHead.back().t) {
+                const bool sure = QrKeepRoom(h);
+                g_qrHead.push_back(h);
+                if (sure) { // for QRTracker, without the moves
+                    const XMVECTOR back = XMQuaternionInverse(XMLoadFloat4(&g_qrTurned));
+                    QrHead o{ h.t, {}, {} };
+                    XMStoreFloat3(&o.p, XMVector3Rotate(XMLoadFloat3(&h.p) - XMLoadFloat3(&g_qrMoved), back));
+                    XMStoreFloat4(&o.q, XMQuaternionNormalize(XMQuaternionMultiply(XMLoadFloat4(&h.q), back)));
+                    QrTellHead(o);
+                }
+            }
         }
         while (!g_qrHead.empty() && now - g_qrHead.front().t > 8.0) g_qrHead.erase(g_qrHead.begin());
         QrSightings(now);

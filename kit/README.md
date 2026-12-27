@@ -48,6 +48,8 @@ QRTracker shows `Shapes found: 1 (0.97)` when it sees it. If it says `none`, try
 desk that is clearly lighter or darker than the item, and nothing touching or covering it. The model must stand the right way up in the cutout maker (it lays scans flat by itself), and its
 real size must be right. The item itself may be turned any way and lean up to about 20 degrees; level is found fastest. Take your hand off the item while it looks.
 
+If you recentre (Ctrl+Space in MSFS, or the Meta button), the cutouts stay on the real items; `log.txt` notes `zero point moved`. A found item keeps its place
+while you look away or cover it with your hand. If you move it, the cutout follows within a few seconds once you look at it.
 `log.txt` notes every 20 seconds how many finds were used and why others weren't.
 
 The number of pictures a second and their age are shown too. Below 2 a second or older than 1 s means the Wi-Fi is too busy.
@@ -83,7 +85,7 @@ QR codes can be tested here too. Places are kept separately for each program, so
 
 ## If nothing appears
 
-Open `log.txt` in the models folder. It should say `1.8.1-qr8` and `Hand-placed 1: model loaded`.
+Open `log.txt` in the models folder. It should say `1.8.1-qr9` and `Hand-placed 1: model loaded`.
 If there is no new log there, look in
 `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR` and put the `.eqp` files there too.
 

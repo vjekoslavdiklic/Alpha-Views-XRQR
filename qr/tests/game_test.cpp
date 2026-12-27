@@ -10,7 +10,7 @@ static void HeadTrue(double t, XMVECTOR& p, XMVECTOR& q) { // looks around slowl
     q = XMQuaternionNormalize(XMQuaternionRotationRollPitchYaw(-0.4f + 0.12f * sinf(1.3f * t), 0.3f * sinf(1.2f * t), 0));
 }
 static XrResult XRAPI_CALL T_Time(XrInstance, const struct timespec* c, XrTime* t) { *t = c->tv_sec * 1000000000LL + c->tv_nsec + 5000000000LL; return XR_SUCCESS; }
-static XrResult XRAPI_CALL T_Create(XrSession, const XrReferenceSpaceCreateInfo*, XrSpace* s) { *s = (XrSpace)99; return XR_SUCCESS; }
+static XrResult XRAPI_CALL T_Create(XrSession, const XrReferenceSpaceCreateInfo* i, XrSpace* s) { if (i->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW) return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED; *s = (XrSpace)99; return XR_SUCCESS; }
 static XrResult XRAPI_CALL T_Locate(XrSpace, XrSpace, XrTime t, XrSpaceLocation* l) {
     XMVECTOR p, q; HeadTrue((t - 5000000000LL) * 1e-9, p, q);
     l->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;

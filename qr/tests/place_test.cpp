@@ -8,14 +8,15 @@ int main(int, char** v) {
     g_dir = v[1]; g_log = stdout; g_appName = "Test";
     XrSpace sp = (XrSpace)1;
     XMVECTOR head = XMVectorSet(0, 1.2f, 0, 0), look = XMQuaternionIdentity();
-    auto run = [&](int ms) { for (int i = 0; i < ms / 10; ++i) { QrUpdate(sp, head, look); usleep(10000); } };
+    XMVECTOR at = head; // the head gets there in a moment, not at once: a jump would mean that the game's zero point moved
+    auto run = [&](int ms) { for (int i = 0; i < ms / 10; ++i) { XMVECTOR d = head - at; float l = XMVectorGetX(XMVector3Length(d)); at = l > 0.02f ? at + d * (0.02f / l) : head; QrUpdate(sp, at, look); usleep(10000); } };
     run(200);
     QrItem& it = g_qr[8];
     Check(it.loaded && it.placed && Find(), "appears in front of the head");
     Check(Dist(it.pos, { it.start.x, 1.2f + it.start.y, it.start.z }) < 1e-4f, "at the place set in the cutout maker");
     head = XMVectorSet(0, 2.6f, 0, 0); run(1500); // the headset starts tracking: the floor was not where it seemed
     Check(Dist(it.pos, { it.start.x, 2.6f + it.start.y, it.start.z }) < 1e-3f, "comes along when tracking starts late");
-    head = XMVectorSet(0, 1.2f, 0, 0); QrToFront(); run(200);
+    head = XMVectorSet(0, 1.2f, 0, 0); run(900); QrToFront(); run(200);
     XMFLOAT3 p0 = it.pos;
     head = XMVectorSet(0.25f, 1.3f, 0.1f, 0); XMFLOAT4 r0 = Find()->rot; run(300);
     Check(Dist(p0, it.pos) < 1e-5f, "head movement doesn't move it");
