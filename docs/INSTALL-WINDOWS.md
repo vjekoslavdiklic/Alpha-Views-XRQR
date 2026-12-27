@@ -21,7 +21,7 @@ From an empty PC to your real joystick in the cockpit. Plan about an hour for th
 | | Needed | Tested with |
 |---|---|---|
 | Headset | Meta Quest 3. A 3S should work, but isn't tested. A Quest 2 or Pro doesn't offer its colour cameras to apps. | Quest 3 |
-| PC | Anything that runs your game in VR. The search uses up to half of the processor's threads, at low priority, while it looks for an item. It doesn't use the graphics card. | Laptop with Intel Core i7-9750H, 16 GB RAM, GeForce GTX 1660 Ti |
+| PC | Anything that runs your game in VR. The search uses up to half of the processor's threads, at low priority, while it looks for an item. It doesn't use the graphics card. | Laptop with Intel Core i7-9750H, 16 GB RAM, GeForce GTX 1660 Mobile |
 | Network | PC and Quest on the same network. For the PC a cable, for the Quest 5 GHz or 6 GHz Wi-Fi. The pictures need up to about 1 MB/s next to Virtual Desktop's stream. | Home Wi-Fi |
 | USB cable | Data cable from the Quest to the PC, only to install the app | |
 | 3D models | STL or OBJ of each item, in its real size | Scans from a Creality Raptor |
