@@ -32,5 +32,13 @@ jobs:
           Copy-Item build/Release/XR_APILAYER_GMO_alpha_views_xr.dll $l -Force
           Copy-Item build/Release/QRTracker.exe, apk/EquipmentQRTracker.apk 'kit/QR extras' -Force
           Copy-Item qr/cutout-maker/cutout-maker.html kit -Force
+          & qr/gui/build.bat
+          if ($LASTEXITCODE) { throw 'Equipment Tracker build failed' }
+      - name: Try the window
+        shell: powershell
+        run: qr/gui/try-window.ps1 kit window
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: window-pictures, path: window }
       - uses: actions/upload-artifact@v4
         with: { name: Equipment-QR-Kit, path: kit }

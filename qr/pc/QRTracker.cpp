@@ -35,8 +35,8 @@ typedef socklen_t socklen;
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include "stb_image.h" // public domain, github.com/nothings/stb
-static FILE* g_logf = nullptr; static bool g_debug = false;
-static void Say(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); if (g_logf) { va_start(a, f); vfprintf(g_logf, f, a); va_end(a); fflush(g_logf); } }
+static FILE* g_logf = nullptr; static bool g_debug = false, g_gui = false; // gui: run by EquipmentTracker.exe, which reads what is said here and closes our input to end us
+static void Say(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); if (g_gui) fflush(stdout); if (g_logf) { va_start(a, f); vfprintf(g_logf, f, a); va_end(a); fflush(g_logf); } }
 #pragma pack(push, 4)
 struct Tag { int32_t id; uint32_t count; double time; float q[4], dir[3], lens[3], err, pad; };
 struct Live { char magic[8]; uint32_t seq0; Tag tag[16]; uint32_t seq1; };
@@ -62,7 +62,7 @@ static void Quick() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 #endif
 }
-static int Stop(const char* s) { Say("\n%s\nPress Enter to close.\n", s); getchar(); return 1; }
+static int Stop(const char* s) { if (g_gui) { Say("STOPPED: %s\n", s); return 1; } Say("\n%s\nPress Enter to close.\n", s); getchar(); return 1; }
 static std::string g_dir2; static std::mutex g_lock; static Live L{}; static FILE* g_live = nullptr; static std::atomic<int> g_shapes{ 0 }; static std::atomic<double> g_lastPic{ -99 }; static double g_shapeSeen[8]; static std::atomic<uint32_t> g_quest{ 0 }; static std::atomic<int> g_save{ 0 }; static std::atomic<double> g_noHead{ -99 }, g_clock{ 1e300 }, g_delay{ 0 }; static std::atomic<bool> g_two{ false }, g_newApp{ false }; static std::atomic<int> g_pics{ 0 }, g_latePics{ 0 }; static float g_shapeBest[8];
 static void Publish() { ++L.seq0; L.seq1 = L.seq0; fseek(g_live, 0, SEEK_SET); fwrite(&L, sizeof L, 1, g_live); fflush(g_live); } // with g_lock held
 struct HeadAt { double t; float p[3]; Q q; };
@@ -171,7 +171,7 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
 #else
         timeval wait{ 6, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
 #endif
-        if (connect(s, (sockaddr*)&to, sizeof to)) { if (!said) Say("Can't fetch pictures from the Quest. It needs app version 0.3 or newer: run Install Quest app.bat again.\n"); said = true; closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
+        if (connect(s, (sockaddr*)&to, sizeof to)) { if (!said) Say("Can't fetch pictures from the Quest. Is tracking started in the headset app? If so, install the app again.\n"); said = true; closesocket(s); std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
         std::deque<std::pair<double, double>> off; bool first = true;
         for (;;) {
             Shot h, h2; std::vector<uint8_t> px2; int got = ReadPicture(s, h, px); if (!got) break; const bool pair = h.magic[2] == 'L'; if (pair) { const int k = ReadPicture(s, h2, px2); if (!k) break; got = std::min(got, k); } if (got < 2) continue; g_two = pair; // 2: fine, 1: spoiled
@@ -209,7 +209,7 @@ static void Shapes() { // takes pictures from the Quest and looks for the models
     }
 }
 int main(int argc, char** argv) {
-    g_debug = argc > 1 && !strcmp(argv[1], "debug");
+    for (int i = 1; i < argc; ++i) { if (!strcmp(argv[i], "debug")) g_debug = true; if (!strcmp(argv[i], "gui")) g_gui = true; }
 #ifdef _WIN32
     SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS); Quick();
     // Windows slows down programs behind a full-screen game (more so on laptops): ask it not to. The long search still gives way to the simulator.
@@ -220,11 +220,11 @@ int main(int argc, char** argv) {
 #else
     setvbuf(stdout, nullptr, _IOLBF, 0); std::string dir = getenv("ALPHA_VIEWS_DIR"), path = dir + "/qr_live.bin";
 #endif
-    Say("Equipment QR Tracker 0.14\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
+    Say("Equipment QR Tracker 0.15\n\nKeep this window open while you fly. If Windows asks, allow it on private networks.\n");
     FILE* f = fopen(path.c_str(), "r+b"); if (!f) f = fopen(path.c_str(), "w+b");
     if (!f) return Stop("Could not write to the AlphaViewsXR folder.");
     setvbuf(f, nullptr, _IONBF, 0);
-    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.14%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
+    g_logf = fopen((dir + "/tracker_log.txt").c_str(), "w"); Say("Version 0.15%s\n", g_debug ? ", debug: a camera picture is saved every 4 seconds" : "");
     memcpy(L.magic, "AVQRLV2", 8); L.seq0 = L.seq1 = 1; fwrite(&L, sizeof L, 1, f); fflush(f); g_live = f; g_dir2 = dir; for (double& v : g_shapeSeen) v = -99;
     int models = 0; for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/placed_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); } }
     for (int i = 1; i <= 8; ++i) { char n[40]; snprintf(n, sizeof n, "/equipment_%d.eqp", i); if (FILE* e = fopen((dir + n).c_str(), "rb")) { ++models; fclose(e); Say("Model found for code %d.\n", i); } }
@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
 #else
     timeval to{ 1, 0 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &to, sizeof to);
 #endif
-    CountShapes(true); std::thread(Shapes).detach(); std::thread([] { Say("Press Enter to save 5 camera pictures, to see what the headset sees.\n"); int c; while ((c = getchar()) != EOF) if (c == '\n') { g_save = 5; Say("Saving the next 5 pictures...\n"); } }).detach(); double nextCount = Now() + 3;
+    CountShapes(true); std::thread(Shapes).detach(); std::thread([] { Say("Press Enter to save 5 camera pictures, to see what the headset sees.\n"); int c; while ((c = getchar()) != EOF) if (c == '\n') { g_save = 5; Say("Saving the next 5 pictures...\n"); } if (g_gui) { fflush(nullptr); _exit(0); } }).detach(); double nextCount = Now() + 3;
     Say("\nWaiting for the Quest...\n");
     std::deque<std::pair<double, double>> off; // (when, PC clock - Quest clock); the smallest is the one with the least network delay
     double lastPkt = -99, lastReply = -99, lastPrint = 0, seen[9]; for (double& v : seen) v = -99; bool linked = false; long long lastSeq = -1; char b[4096], from[64] = "";
