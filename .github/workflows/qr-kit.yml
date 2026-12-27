@@ -42,9 +42,3 @@ jobs:
         with: { name: window-pictures, path: window }
       - uses: actions/upload-artifact@v4
         with: { name: Equipment-QR-Kit, path: kit }
-      - name: TEMP pictures
-        if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem window/*.png | ForEach-Object { $i=[System.Drawing.Image]::FromFile($_.FullName); $m=New-Object IO.MemoryStream; $i.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); $t=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $t.Length;$k+=4000){ "PIC $($_.BaseName) " + $t.Substring($k,[Math]::Min(4000,$t.Length-$k)) } }

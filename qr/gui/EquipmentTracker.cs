@@ -291,7 +291,7 @@ class EquipmentTracker : Form
 		if (string.IsNullOrEmpty(data) || Windows) data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AlphaViewsXR");
 		Directory.CreateDirectory(data);
 
-		using (Graphics g = CreateGraphics()) Look.Dpi = Windows ? g.DpiX / 96f : 1;
+		using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Look.Dpi = Windows ? g.DpiX / 96f : 1;
 		AutoScaleMode = AutoScaleMode.None;
 		Text = "Equipment Tracker";
 		Font = Look.Font(9.5f, false);

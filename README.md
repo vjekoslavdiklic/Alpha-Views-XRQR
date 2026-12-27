@@ -34,7 +34,7 @@ It is a fork of [GmoLargey's Alpha Views XR](https://github.com/GmoLargey/Alpha-
 
 ```mermaid
 flowchart LR
-    M["Cutout maker<br/>(browser)"] -- "placed_1.eqp" --> T
+    M["Equipment Tracker<br/>(your STL files)"] -- "placed_1.eqp" --> T
     M -- "placed_1.eqp" --> L
     subgraph Quest 3
       A["Quest app<br/>both front cameras"]
@@ -49,10 +49,14 @@ flowchart LR
     V -- "green becomes<br/>passthrough" --> P
 ```
 
-| 1. Prepare the model | 2. Let it search |
-|:---:|:---:|
-| [![Cutout maker](docs/images/tracking/cutout-maker.png)](docs/images/tracking/cutout-maker.png) | [![QRTracker](docs/images/tracking/qrtracker.png)](docs/images/tracking/qrtracker.png) |
-| The cutout maker turns an STL into a model file, in your browser. | QRTracker shows what it sees. Lines from a real MSFS session. |
+## One window for everything
+
+![Equipment Tracker: models, setup, tracker, VR test and live checks in one window](docs/images/tracking/equipment-tracker.png)
+
+**Equipment Tracker** adds your STL models, installs the headset app, runs the tracker and the VR test, and always shows the next step.
+The picture shows a simulated desk with the real scans.
+
+### What the cameras see
 
 ![Outlines found in the pictures of both cameras](docs/images/tracking/two-cameras.jpg)
 <p align="center"><em>One place in the room must fit both pictures. Simulated test scene with the real scans.</em></p>
@@ -65,10 +69,15 @@ You need a Quest 3, Virtual Desktop, a game that runs in OpenXR, and a 3D model 
 git clone https://github.com/vjekoslavdiklic/Alpha-Views-XRQR.git C:\VR\Alpha-Views-XRQR
 ```
 
-1. Run `kit\Alpha Views XR QR\Install.bat`.
-2. Connect the Quest by USB and run `kit\QR extras\Install Quest app.bat`.
-3. Open `kit\cutout-maker.html`, add your STL and save it as **Shape or hand 1** into the models folder.
-4. Run `kit\QR extras\QRTracker.exe`, press **Start tracking** in the Quest app, then start the test scene or your game.
+Then open **`kit\Equipment Tracker.exe`** and follow the bar at the top. It leads you through seven steps:
+
+1. **Switch on** the cutouts for VR games.
+2. **Add** the STL or OBJ files of your equipment.
+3. **Install** the headset app over USB.
+4. **Start** the tracker.
+5. Press **Start tracking** in the headset.
+6. Start the VR test, or your simulator in VR.
+7. **Look** at your equipment until it is found.
 
 Ready-made programs are in `kit`, so nothing needs building. The **[Windows guide](docs/INSTALL-WINDOWS.md)** explains every step, with tests and fixes for common problems.
 

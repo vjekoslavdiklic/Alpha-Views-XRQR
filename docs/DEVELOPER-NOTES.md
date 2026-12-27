@@ -12,6 +12,7 @@ How the equipment tracking works, why it is built this way, what was measured, a
 - [Two cameras](#two-cameras)
 - [Following, and when to let go](#following-and-when-to-let-go)
 - [The layer: time and room](#the-layer-time-and-room)
+- [The window](#the-window)
 - [Protocols and file formats](#protocols-and-file-formats)
 - [History: what was tried and what it taught](#history-what-was-tried-and-what-it-taught)
 - [Measurements](#measurements)
@@ -59,7 +60,7 @@ sequenceDiagram
     L->>L: draw each model's outline as a cutout
 ```
 
-There are four separate programs. They share only the network protocol and small files in `%LOCALAPPDATA%\AlphaViewsXR`, so each can be restarted,
+There are four separate programs (the app, QRTracker, the layer and the window that runs them). They share only the network protocol and small files in `%LOCALAPPDATA%\AlphaViewsXR`, so each can be restarted,
 replaced or simulated alone.
 
 ## Where things are
@@ -74,6 +75,7 @@ replaced or simulated alone.
 | `qr/pc/places.h` | The list of possible places, and choosing one |
 | `qr/pc/stb_image.h` | JPEG decoding (public domain) |
 | `qr/quest-app/` | Android app without Gradle: `MainActivity`, `TrackService` (cameras, network), `QrPose` (pose of a QR code) |
+| `qr/gui/EquipmentTracker.cs`, `Model.cs` | The window (`Equipment Tracker.exe`): runs the other programs and reads STL and OBJ files |
 | `qr/cutout-maker/cutout-maker.html` | STL/OBJ to `.eqp`, one file, no server |
 | `qr/tests/`, `qr/dev/` | Simulators, replay, whole-chain test |
 | `kit/` | Ready-made programs that users run. **Update it together with the source.** |
@@ -179,6 +181,24 @@ moves along and looks right, but real items don't. A recorded session showed 17.
 
 **When a sighting counts.** Only if the head was nearly still around the picture's time (`QrOne`). New places need sightings that agree, then nearby ones are averaged.
 
+## The window
+
+`qr/gui`. Windows Forms on the .NET Framework that is part of Windows 10 and 11, so users install nothing. It is compiled by the C# compiler that Windows
+brings, which knows **C# 5 only**: no `$""` strings, no `?.`.
+
+- It does no tracking itself. It starts `QRTracker.exe gui` without a console and reads its output. **The texts are the interface:** `Heard()` looks for lines such
+  as `Codes in view:`, `Shape 1 FOUND` and `Quest: app 0.5`. Change them in both places.
+- With `gui`, QRTracker flushes each line and ends when its input is closed, so it never outlives the window.
+- The layer is registered in `HKEY_LOCAL_MACHINE`. The window starts itself again as administrator with `--layer-on` or `--layer-off` for that step alone. Other
+  copies of Alpha Views XR are switched off (value 1), not deleted.
+- `adb start-server` is run first and without redirected output. Its server would inherit the pipe otherwise, and reading would never end.
+- `Model.Import` follows the cutout maker's steps. In addition it tries all six ways up and keeps the one where most surface touches the desk. With the two scans used
+  for testing, all ways of turning the file gave the same standing model.
+- Names and units are in `equipment.txt` beside the model files.
+
+`Tick()` works out the next step from what is known. `qr/gui/try-window.ps1` presses the buttons on a real Windows machine in the GitHub workflow.
+It also runs under Mono on Linux for trying the layout (`ALPHA_VIEWS_DIR`, `ADB`, and programs without `.exe`).
+
 ## Protocols and file formats
 
 All numbers are little-endian. Head and room axes are OpenXR's: x right, y up, z back, in metres. Camera axes are x right, y down, z forward.
@@ -211,11 +231,12 @@ An older app ignores words that it doesn't know, so new abilities can be added t
 
 | File | Written by | Contents |
 |---|---|---|
-| `placed_<1-8>.eqp` | Cutout maker | Item found by shape or placed by hand |
+| `placed_<1-8>.eqp` | Equipment Tracker, cutout maker | Item found by shape or placed by hand |
 | `equipment_<1-8>.eqp` | Cutout maker | Item with a QR code |
 | `qr_live.bin` | QRTracker | `AVQRLV2`, 16 `QrLiveTag`: 1 to 8 for codes, 9 to 16 for shapes |
 | `qr_head.bin` | Layer | `AVQRHD1`, newest head pose, about 50 times a second |
 | `placed_<game>.cfg` | Layer | Remembered places for each game |
+| `equipment.txt` | Equipment Tracker | Names and units of the models |
 | `qr_settings.cfg` | User | Constant correction in cm: right, up, back |
 | `log.txt`, `tracker_log.txt` | Layer, QRTracker | |
 | `camera_<n>.bmp`, `shot_<n>.bin` | QRTracker, only on request | Camera pictures |
@@ -242,6 +263,7 @@ files end with 3 floats for the starting place. The cutout maker reduces larger 
 | `3732a6d` | `places.h`, JPEG, UDP clocks | Collect evidence over several pictures instead of deciding from one |
 | `f670ab6` | Zero-point moves, sure places | "Lost when I move my head" was the game's coordinates changing |
 | `e2cf9ae` | Two cameras | Fewer wrong places, and distances to a few mm |
+| `Equipment Tracker` | One window for everything | Setting up by hand took too many programs and folders |
 
 Considered and not done:
 
@@ -278,7 +300,7 @@ cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-This makes the layer DLL and `QRTracker.exe` in `build\Release`.
+This makes the layer DLL and `QRTracker.exe` in `build\Release`. `qr\gui\build.bat` makes `kit\Equipment Tracker.exe`.
 
 **QRTracker alone,** also on Linux with Zig as cross-compiler:
 
@@ -321,6 +343,7 @@ they should be.
 | `place_test.cpp` | Placing by hand and remembering |
 | `game_test.cpp` | A slow game that draws ahead, like MSFS |
 | `jump_test.cpp` | Five kinds of zero-point move |
+| `qr/gui/try-window.ps1` | The window's buttons, on Windows |
 | `replay.cpp` | The search on recorded real pictures |
 | `Sim`, `Tilt`, `Chain.java` | QR code poses |
 
