@@ -253,7 +253,7 @@ Branches: `main` is the current version, `slow-but-usable` the last one with a s
 
 ## Measurements
 
-**Real session in MSFS 2020**, 27 December 2026: Quest 3, laptop with GTX 1660 Ti, Virtual Desktop, QRTracker 0.14, layer 1.8.1-qr9.
+**Real session in MSFS 2020**, 27 December 2026: Quest 3, laptop with Core i7-9750H, 16 GB RAM and GTX 1660 Ti, Virtual Desktop, QRTracker 0.14, layer 1.8.1-qr9.
 
 | | |
 |---|---|

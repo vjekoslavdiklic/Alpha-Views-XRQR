@@ -78,7 +78,7 @@ Ready-made programs are in `kit`, so nothing needs building. The **[Windows guid
 |---|---|
 | Headset | Meta Quest 3 |
 | Streaming | Virtual Desktop over Wi-Fi, OpenXR runtime VirtualDesktopXR 1.1.0, passthrough by green colour key |
-| PC | Windows laptop, NVIDIA GeForce GTX 1660 Ti |
+| PC | Windows laptop (64-bit), Intel Core i7-9750H, 16 GB RAM, NVIDIA GeForce GTX 1660 Ti |
 | Game | Microsoft Flight Simulator 2020 (Aerosoft boxed edition, installed through the Microsoft Store), Direct3D 11 |
 | Items | Logitech G300s mouse, Logitech WingMan Attack 2 joystick |
 | 3D scans | Creality Raptor scanner, exported as STL |
