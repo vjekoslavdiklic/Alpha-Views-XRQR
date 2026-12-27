@@ -28,3 +28,4 @@ Press 'Stop tracker'; Check 'tracker stops' (-not (Get-Process QRTracker -ErrorA
 Press 'Start tracker'; $app.CloseMainWindow() | Out-Null; Start-Sleep 4; Check 'closing the window ends everything' ($app.HasExited -and -not (Get-Process QRTracker -ErrorAction SilentlyContinue))
 $p = Start-Process $exe -ArgumentList '--layer-off' -PassThru -Wait; Check 'cutouts can be switched off' ($p.ExitCode -eq 0)
 exit $bad
+
