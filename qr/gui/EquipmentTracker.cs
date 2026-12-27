@@ -792,9 +792,13 @@ class EquipmentTracker : Form
 		}
 		return true;
 	}
+	bool DesktopClosed() // the headset app must come first, or Virtual Desktop can hang
+	{
+		return MessageBox.Show(this, "Is Virtual Desktop closed in the headset?\n\nIf it is running when the headset app opens, Virtual Desktop can stop responding. Close it now, and open it again after you press Start tracking.\n\nOK: it is closed, go on.", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK;
+	}
 	void OpenApp()
 	{
-		if (busy || MessageBox.Show(this, "Is Virtual Desktop closed in the headset?\n\nIf it is running when this app opens, it can stop responding. Close it first, and open it again after you press Start tracking.\n\nOK: open the app now.", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK || !NeedAdb()) return;
+		if (busy || !DesktopClosed() || !NeedAdb()) return;
 		busy = true;
 		openButton.Enabled = appButton.Enabled = false;
 		appRow.Set(Look.Blue, "...", "Looking for the headset...");
@@ -841,7 +845,7 @@ class EquipmentTracker : Form
 		if (busy) return;
 		string apk = Path.Combine(kit, "QR extras", "EquipmentQRTracker.apk");
 		if (!File.Exists(apk)) { Tell("This file is missing:\n" + apk, MessageBoxIcon.Warning); return; }
-		if (!NeedAdb()) return;
+		if (!NeedAdb() || !DesktopClosed()) return;
 		busy = true;
 		appButton.Enabled = false;
 		appRow.Set(Look.Blue, "...", "Looking for the headset...");
