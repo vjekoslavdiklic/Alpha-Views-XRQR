@@ -129,8 +129,9 @@ If the cutout is solid green, check the colour in [step 5](#5-set-up-virtual-des
 
 ### Test 2: the cameras
 
-1. Press **Stop VR test**, then **Start tracker**. If Windows asks, allow it on **private networks**.
-2. In the headset, open **Equipment QR Tracker** and press **Start tracking**.
+1. Press **Stop VR test**, and close Virtual Desktop in the headset. It must not run when you open the headset app (see [Fly](#8-fly)).
+2. Press **Start tracker**. If Windows asks, allow it on **private networks**.
+3. In the headset, open **Equipment QR Tracker** and press **Start tracking**.
 
 **Expected:** under **Does it work?**, the first two checks turn green: *Headset is connected* and *Camera pictures arrive: both cameras*.
 
@@ -164,6 +165,15 @@ The file `tracker_log.txt` has more detail:
 | Turn the item by 90° | It turns along after a few seconds |
 
 ## 8. Fly
+
+> [!WARNING]
+> **Start the headset app before Virtual Desktop.** If Virtual Desktop is already running when you open Equipment QR Tracker in the headset, you can lose control
+> and Virtual Desktop stops responding. The right order every time:
+>
+> 1. On the PC, press **Start tracker** in Equipment Tracker.
+> 2. In the headset, open **Equipment QR Tracker** and press **Start tracking**.
+> 3. Open **Virtual Desktop** and connect.
+> 4. Start the VR test or MSFS.
 
 1. Open **Equipment Tracker** and press **Start tracker**. Leave the window open.
 2. Press **Open in headset**, or open the Equipment QR Tracker app yourself. In the headset, press **Start tracking**.
@@ -203,6 +213,7 @@ This works without QRTracker and the Quest app, and for things that can't be fou
 | **The headset has the app from another source** | It is signed with another key. Let Equipment Tracker remove it first. |
 | **`Headset is connected` stays orange** | Is tracking started in the app? Are both on the same network, not a guest network? Allow QRTracker in the Windows firewall. If it still fails, type the PC's address into the Quest app. |
 | **The app isn't in the headset's menu** | Look under **Library > Unknown Sources**. If it isn't there either, install version 0.6 or newer, which has an icon, and restart the headset. **Open in headset** opens it from the PC. |
+| **Virtual Desktop doesn't respond after opening the headset app** | It was running first. Press the Meta button and close Virtual Desktop. Then open Equipment QR Tracker, press **Start tracking**, and open Virtual Desktop again. If nothing reacts, restart the headset. |
 | **The headset app is old** | Connect it by USB, press **Install app**, then **Start tracking** in the headset. |
 | **`One camera`** | It still works, only less surely. In `tracker_log.txt`, the line that starts with `Quest:` says why the second one didn't open. |
 | **`VR test or game is running` stays orange** | Normal until one of them runs in VR. If it stays, look in `log.txt`. |

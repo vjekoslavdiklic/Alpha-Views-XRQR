@@ -22,7 +22,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Equipment Tracker")]
 [assembly: AssemblyProduct("Alpha Views XR equipment tracking")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.5", FrameworkDisplayName = ".NET Framework 4.5")]
 
 static class Look
@@ -794,7 +794,7 @@ class EquipmentTracker : Form
 	}
 	void OpenApp()
 	{
-		if (busy || !NeedAdb()) return;
+		if (busy || MessageBox.Show(this, "Is Virtual Desktop closed in the headset?\n\nIf it is running when this app opens, it can stop responding. Close it first, and open it again after you press Start tracking.\n\nOK: open the app now.", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK || !NeedAdb()) return;
 		busy = true;
 		openButton.Enabled = appButton.Enabled = false;
 		appRow.Set(Look.Blue, "...", "Looking for the headset...");
@@ -1068,7 +1068,7 @@ class EquipmentTracker : Form
 		else if (oldApp) Next(3, "Update the headset app", "Connect the Quest by USB and press Install app. Then press Start tracking in the headset again.");
 		else if (installedApp.Length == 0 && !on) Next(3, "Install the headset app", "Connect the Quest by USB and press Install app. Is it already there? Then press Start tracker.");
 		else if (!on) Next(4, "Start the tracker", "Press Start tracker. If Windows asks, allow it on private networks.");
-		else if (!quest) Next(5, "Start tracking in the headset", "With the USB cable in, press Open in headset. Or open Library > Unknown Sources > Equipment QR Tracker. Then press Start tracking there.");
+		else if (!quest) Next(5, "Start tracking in the headset", "Virtual Desktop must not be running yet. Press Open in headset, or open Library > Unknown Sources > Equipment QR Tracker. Press Start tracking there.");
 		else if (shapes.Length == 0) Next(7, "Place your areas by hand", "In VR, press Ctrl+Alt+E, drag each cutout onto the real thing, and press Ctrl+Alt+E again.");
 		else if (!game && !streamer) Next(6, "Start Virtual Desktop Streamer", "It must be installed and running on this PC. Then connect Virtual Desktop in the headset.");
 		else if (!game) Next(6, "Start the VR test or your simulator", "Connect Virtual Desktop in the headset first. Then press Start VR test, or start your simulator in VR.");

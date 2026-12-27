@@ -132,8 +132,17 @@ Then open **`kit\Equipment Tracker.exe`** and follow the bar at the top. It lead
 3. **Install** the headset app over USB.
 4. **Start** the tracker.
 5. Press **Open in headset**, then **Start tracking** in the headset.
-6. Start the VR test, or your simulator in VR.
+6. Open Virtual Desktop and connect. Then start the VR test, or your simulator in VR.
 7. **Look** at your equipment until it is found.
+
+> [!WARNING]
+> **Start the headset app before Virtual Desktop.** If Virtual Desktop is already running when you open Equipment QR Tracker in the headset, you can lose control
+> and Virtual Desktop stops responding. The right order every time:
+>
+> 1. On the PC, press **Start tracker** in Equipment Tracker.
+> 2. In the headset, open **Equipment QR Tracker** and press **Start tracking**.
+> 3. Open **Virtual Desktop** and connect.
+> 4. Start the VR test or MSFS.
 
 Ready-made programs are in `kit`, so nothing needs building. The **[Windows guide](docs/INSTALL-WINDOWS.md)** explains every step, with tests and fixes for common problems.
 
