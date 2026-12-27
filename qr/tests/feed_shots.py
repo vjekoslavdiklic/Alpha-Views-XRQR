@@ -12,7 +12,7 @@ def head():
 u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 def hello():
     n=0
-    while True: n+=1;t=int(now()*1e9);u.sendto(b'AVQR1 %d %d %d 1 0 0 0 0 0 0 0'%(n,t,t),('127.0.0.1',47991));u.sendto(b'AVQR2 app 0.5, both cameras',('127.0.0.1',47991));time.sleep(.2)
+    while True: n+=1;t=int(now()*1e9);u.sendto(b'AVQR1 %d %d %d 1 0 0 0 0 0 0 0'%(n,t,t),('127.0.0.1',47991));u.sendto(b'AVQR2 app 0.6, both cameras',('127.0.0.1',47991));time.sleep(.2)
 s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('0.0.0.0',47991));s.listen(1)
 for t in(head,hello): threading.Thread(target=t,daemon=True).start()
 c,_=s.accept()
