@@ -34,7 +34,8 @@ From an empty PC to your real joystick in the cockpit. Plan about an hour for th
 | Windows | 10 or 11, 64-bit |
 | [Virtual Desktop](https://www.vrdesktop.net) | The app on the Quest, and **Virtual Desktop Streamer** installed and running on the PC, with **VDXR** as OpenXR runtime. Without the Streamer there is no VR picture and nothing to find. |
 | Quest software | An up-to-date Horizon OS. Meta opened the cameras to apps in v74, and some of its pages ask for v76. |
-| [Meta Quest Developer Hub](https://developers.meta.com/horizon/downloads/package/oculus-developer-hub-win/), now called Meta VR Developer Hub | Brings `adb`, which installs the app. SideQuest or the Android platform tools work too. |
+| [Meta Quest Developer Hub](https://developers.meta.com/horizon/downloads/package/oculus-developer-hub-win/), now called Meta VR Developer Hub | Recommended. Brings `adb`, which installs the app. SideQuest or the [Android platform tools](https://developer.android.com/tools/releases/platform-tools) work too. |
+| Meta developer account and the Meta Horizon phone app | To switch on developer mode. [What Meta asks for](../README.md#do-i-need-metas-developer-hub-and-an-account) |
 | [Git for Windows](https://git-scm.com/download/win) | To download and update. Or use **Code > Download ZIP** on GitHub. |
 | Chrome or Edge | Only for desk areas and QR codes |
 
@@ -196,6 +197,7 @@ This works without QRTracker and the Quest app, and for things that can't be fou
 | **No cutouts at all** | `log.txt` should start with `Alpha Views XR 1.8.1-qr9 loaded` and say `model loaded`. If not, press **Switch on** again and check that your model is in the list. |
 | **No new `log.txt` from MSFS** | Some Store installations use their own copy of the folder: `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Local\AlphaViewsXR`. Put the `.eqp` files there too. |
 | **Cutouts are solid green or black** | The key colour doesn't match. Press Ctrl+Alt+C until it does, or change it in Virtual Desktop. |
+| **No headset found**, but the cable is in | Use a data cable, switch on developer mode, and allow USB debugging in the headset. If it still fails, install Meta's [ADB driver](https://developers.meta.com/horizon/downloads/package/oculus-adb-drivers/). |
 | **`adb` is needed** | Install Meta's Developer Hub, or choose `adb.exe` yourself. The hub keeps it in its folder under `resources\bin`. |
 | **Installing asks for USB debugging** | Put the headset on, allow it, and press **Install app** again. |
 | **The headset has the app from another source** | It is signed with another key. Let Equipment Tracker remove it first. |

@@ -22,7 +22,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Equipment Tracker")]
 [assembly: AssemblyProduct("Alpha Views XR equipment tracking")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.5", FrameworkDisplayName = ".NET Framework 4.5")]
 
 static class Look
@@ -446,6 +446,9 @@ class EquipmentTracker : Form
 		for (int i = 0; i < 3; ++i) r.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		r.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 		var setup = new Card("Set up once");
+		var need = new StateRow("What you need", new FlatButton("Details", false, delegate { Open("https://github.com/vjekoslavdiklic/Alpha-Views-XRQR#what-you-need"); }) { Margin = new Padding(0) });
+		need.Set(Look.Blue, "", "Meta Quest 3, and Virtual Desktop on the headset and on this PC.");
+		setup.Add(need, 0);
 		setup.Add(layerRow, 0);
 		setup.Add(appRow, 0);
 		var run = new Card("Every time");
@@ -779,7 +782,7 @@ class EquipmentTracker : Form
 	{
 		if (FindAdb().Length == 0)
 		{
-			if (MessageBox.Show(this, "The program \"adb\" is needed to install apps on the headset. It comes with Meta's Developer Hub.\n\nOK: choose adb.exe yourself, if you have it.\nCancel: install Meta's Developer Hub first (the download page opens).", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
+			if (MessageBox.Show(this, "The program \"adb\" is needed to install apps on the headset. It comes with Meta's Developer Hub, SideQuest or the Android platform tools.\n\nOK: choose adb.exe yourself, if you have it.\nCancel: install Meta's Developer Hub first (the download page opens).", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
 			{
 				Open("https://developers.meta.com/horizon/downloads/package/oculus-developer-hub-win/");
 				return false;
@@ -826,7 +829,7 @@ class EquipmentTracker : Form
 		using (Process p = Process.Start(new ProcessStartInfo(adb, "start-server") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(20000);
 		serial = "";
 		string[] dev = Adb("devices", 20).Split('\n').Select(l => l.Trim()).Where(l => l.Contains("\t")).OrderBy(l => l.Contains(":") ? 1 : 0).ToArray();
-		if (dev.Length == 0) return "No headset found. Connect it by USB, switch it on, and turn on developer mode in the Meta Horizon phone app.";
+		if (dev.Length == 0) return "No headset found. Connect it with a USB data cable, switch it on, and turn on developer mode in the Meta Horizon phone app. This needs a free Meta developer account.";
 		string[] ready = dev.Where(d => d.EndsWith("\tdevice")).ToArray();
 		if (ready.Length == 0) return "Put the headset on and allow USB debugging. Then try again.";
 		if (ready.Count(d => !d.Contains(":")) > 1) return "More than one headset or phone is connected by USB. Leave only the Quest.";
