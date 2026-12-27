@@ -139,7 +139,7 @@ If pictures are fewer than 2 a second or older than 1 s, that check turns orange
 
 The file `tracker_log.txt` has more detail:
 
-| In the window | |
+| In the log | |
 |---|---|
 | `Shapes found: 1 (0.77) 2 (0.50)` | Items 1 and 2 are seen now. The number says how well they fit. |
 | `Codes in view: none` | Only for tracking with QR codes. Ignore it. |
